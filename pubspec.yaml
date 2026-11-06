@@ -1,0 +1,62 @@
+name: kasirpro
+description: KasirPro — aplikasi kasir offline untuk UMKM (warung, kafe, salon, bengkel, konter HP, laundry).
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.6.0 <4.0.0'
+  flutter: '>=3.35.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+
+  # State management
+  flutter_riverpod: ^2.6.1
+  # Navigasi (bottom nav dengan state per tab)
+  go_router: ^14.6.2
+  # Database lokal (SQLite) — tanpa code generation
+  sqflite: ^2.4.1
+  path: ^1.9.0
+  path_provider: ^2.1.5
+  # Preferensi sederhana (profil toko, tema, dll.)
+  shared_preferences: ^2.3.3
+  # Format Rupiah & tanggal Indonesia (versi mengikuti flutter_localizations)
+  intl: any
+  # Berbagi struk & file backup
+  share_plus: ^10.1.4
+  # Foto produk (opsional)
+  image_picker: ^1.1.2
+  # Memilih file backup saat restore
+  file_picker: ^10.1.2
+  mobile_scanner: ^7.4.2
+  google_mobile_ads: ^9.1.0
+  url_launcher: ^6.3.3
+  google_sign_in: ^7.2.0
+  http: ^1.6.0
+  print_bluetooth_thermal: ^1.2.5
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+  sqflite_common_ffi: ^2.4.4
+
+flutter:
+  uses-material-design: true
+
+  # Poppins (SIL OFL 1.1) — huruf brand KasirPro, dibundel agar tampil offline.
+  fonts:
+    - family: Poppins
+      fonts:
+        - asset: assets/fonts/Poppins-Regular.ttf
+        - asset: assets/fonts/Poppins-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Poppins-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Poppins-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Poppins-ExtraBold.ttf
+          weight: 800

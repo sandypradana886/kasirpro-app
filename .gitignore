@@ -1,0 +1,28 @@
+.dart_tool/
+.packages
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+.idea/
+*.iml
+android/.gradle/
+android/local.properties
+android/key.properties
+*.jks
+
+# Salinan data HP sebelum ganti ke build release
+/backup-hp-debug/
+
+# ID unit iklan AdMob untuk build rilis (lihat admob.example.json)
+/admob.json
+
+# Situs publik punya repo sendiri (sandypradana886/kasirpro)
+/public/
+
+# Hasil alat screenshot (bisa dibuat ulang: flutter test test_screens --update-goldens)
+/test_screens/out/
+/test_screens/store/
+
+# Cache build native
+android/app/.cxx/
+android/.kotlin/
