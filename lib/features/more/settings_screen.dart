@@ -3,11 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/business/business.dart';
 import '../../app/providers.dart';
+import '../../core/receipt/logo_field.dart';
+import '../../core/receipt/receipt_card.dart';
 import '../../core/theme/app_palette.dart';
 import '../../core/theme/tokens.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/common.dart';
 import '../../data/models/store_settings.dart';
+import '../../domain/receipt.dart';
 import 'more_screen.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -74,7 +77,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           themePref: next.themePref,
           allowNegativeStock: next.allowNegativeStock,
           showAddressOnReceipt: next.showAddressOnReceipt,
+          logo: next.logo,
         ));
+  }
+
+  /// Contoh struk dengan isian yang sedang diketik (belum perlu disimpan).
+  void _previewReceipt() {
+    final store = _s.copyWith(
+      storeName: _name.text.trim(),
+      address: _address.text.trim(),
+      phone: _phone.text.trim(),
+      receiptFooter: _footer.text.trim(),
+    );
+    showReceiptSheet(context, ReceiptBuilder.doc(ReceiptBuilder.sample(), store), biz.brand.primary);
   }
 
   @override
@@ -143,6 +158,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             style: TextStyle(color: palette.muted, fontSize: 13),
           ),
           title('Struk'),
+          LogoField(value: _s.logo, onChanged: (v) => _applyNow(_s.copyWith(logo: v))),
+          const SizedBox(height: Space.m),
           TextField(
             controller: _footer,
             textCapitalization: TextCapitalization.sentences,
@@ -153,6 +170,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             title: const Text('Tampilkan alamat di struk'),
             value: _s.showAddressOnReceipt,
             onChanged: (v) => _applyNow(_s.copyWith(showAddressOnReceipt: v)),
+          ),
+          OutlinedButton.icon(
+            onPressed: _previewReceipt,
+            icon: const Icon(Icons.visibility_outlined),
+            label: const Text('Lihat contoh struk'),
           ),
           title('Stok'),
           TextField(

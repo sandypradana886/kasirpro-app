@@ -162,13 +162,25 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
                           onChanged: (_) => setState(() => _error = null),
                         ),
                         const SizedBox(height: Space.m),
+                        FilledButton.tonalIcon(
+                          style: FilledButton.styleFrom(minimumSize: const Size(0, TouchSize.primary)),
+                          onPressed: _saving || cart.isEmpty
+                              ? null
+                              : () {
+                                  _cash.text = thousands(total);
+                                  _submit();
+                                },
+                          icon: const Icon(Icons.bolt_rounded),
+                          label: const Text('Uang pas, langsung selesai'),
+                        ),
+                        const SizedBox(height: Space.s),
                         Wrap(
                           spacing: Space.s,
                           runSpacing: Space.s,
                           children: [
-                            for (final (i, v) in PaymentCalc.quickCashOptions(total).indexed)
+                            for (final v in PaymentCalc.quickCashOptions(total).skip(1))
                               ActionChip(
-                                label: Text(i == 0 ? 'Uang pas' : rupiah(v)),
+                                label: Text(rupiah(v)),
                                 onPressed: () {
                                   HapticFeedback.selectionClick();
                                   setState(() {

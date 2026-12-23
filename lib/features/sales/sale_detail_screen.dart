@@ -9,7 +9,6 @@ import '../../core/utils/business_exception.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/common.dart';
 import '../../data/models/sale.dart';
-import '../../domain/receipt.dart';
 import 'receipt_actions.dart';
 import 'receipt_view.dart';
 import 'sale_tile.dart';
@@ -208,7 +207,7 @@ class SaleDetailScreen extends ConsumerWidget {
               ],
               const SizedBox(height: Space.xl),
               const SectionHeader(title: 'Struk'),
-              ReceiptPaper(text: ReceiptBuilder.build(s, store)),
+              SaleReceipt(sale: s, store: store),
               const SizedBox(height: Space.l),
               ReceiptActions(sale: s, store: store),
               if (!s.isVoided) ...[

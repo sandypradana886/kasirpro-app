@@ -72,21 +72,17 @@ def main(slug, res):
 </resources>
 """)
 
-    # Splash Android 11 ke bawah: warna brand + ikon di tengah
-    png(gen.app_icon(color), f"{res}/drawable-xxxhdpi/splash_logo.png", 640)  # 160dp
+    # Splash sistem: warna brand + logo utuh (drawable/splash_mark.xml, ditulis tangan);
+    # lalu digerakkan oleh lib/core/brand/splash_screen.dart.
     launch = """<?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:drawable="@color/splash_background" />
-    <item>
-        <bitmap android:gravity="center" android:src="@drawable/splash_logo" />
-    </item>
+    <item android:width="288dp" android:height="288dp" android:gravity="center"
+        android:drawable="@drawable/splash_mark" />
 </layer-list>
 """
     write(f"{res}/drawable/launch_background.xml", launch)
     write(f"{res}/drawable-v21/launch_background.xml", launch)
-
-    # Splash Android 12+: API SplashScreen sistem (ikon di dalam lingkaran)
-    png(gen.splash_icon(color), f"{res}/drawable-xxxhdpi/splash_icon.png", 1152)  # 288dp
 
     styles = """<?xml version="1.0" encoding="utf-8"?>
 <resources>
@@ -105,7 +101,7 @@ def main(slug, res):
 """
     v31 = """
         <item name="android:windowSplashScreenBackground">@color/splash_background</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_icon</item>"""
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_mark</item>"""
     write(f"{res}/values/styles.xml", styles.format(base="Light", extra=""))
     write(f"{res}/values-night/styles.xml", styles.format(base="Black", extra=""))
     write(f"{res}/values-v31/styles.xml", styles.format(base="Light", extra=v31))

@@ -12,6 +12,7 @@ import '../../core/utils/phone.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/order_widgets.dart';
 import '../../domain/wa_messages.dart';
+import 'order_detail_screen.dart' show printNota;
 import 'wa_sheet.dart';
 
 /// Setelah nota disimpan: nomor nota ditampilkan besar untuk ditulis di label
@@ -124,11 +125,23 @@ class OrderSuccessScreen extends ConsumerWidget {
                   label: Text(hasPhone ? 'Kirim nota ke WhatsApp' : 'Nomor HP belum diisi'),
                 ),
                 const SizedBox(height: Space.s),
-                OutlinedButton.icon(
-                  onPressed: () => shareNota(o, store),
-                  icon: const Icon(Icons.print_outlined),
-                  label: const Text('Cetak / bagikan nota'),
-                ),
+                Row(children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => printNota(context, o, store),
+                      icon: const Icon(Icons.print_outlined),
+                      label: const Text('Cetak nota'),
+                    ),
+                  ),
+                  const SizedBox(width: Space.s),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => shareNota(context, o, store),
+                      icon: const Icon(Icons.share_rounded),
+                      label: const Text('Bagikan'),
+                    ),
+                  ),
+                ]),
                 const SizedBox(height: Space.s),
                 Row(children: [
                   Expanded(

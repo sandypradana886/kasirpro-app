@@ -1,12 +1,12 @@
-# Mengaktifkan backup Google Drive (sekali saja)
+# Mengaktifkan login & sinkron antar-HP (sekali saja)
 
-Fitur backup otomatis memakai login Google dan folder aplikasi tersembunyi di Google Drive
+Login dan sinkron memakai akun Google dan folder aplikasi tersembunyi di Google Drive
 milik pengguna (scope `drive.appdata`). Aplikasi tidak bisa melihat file lain di Drive mereka,
 dan developer tidak menerima data apa pun. Agar tombol **Masuk dengan Google** muncul,
 Google Cloud perlu disiapkan sekali, lalu Client ID-nya dimasukkan ke `admob.json`.
 
-Selama `GOOGLE_SERVER_CLIENT_ID` di `admob.json` masih kosong, kartu backup Google Drive
-menampilkan "Belum tersedia di versi aplikasi ini" dan tombol pulihkan di layar pertama tidak tampil.
+Selama `GOOGLE_SERVER_CLIENT_ID` di `admob.json` masih kosong, kartu **Akun & sinkron**
+menampilkan "Login belum tersedia di versi aplikasi ini" dan tombol masuk di layar pertama tidak tampil.
 Fitur lain tetap berjalan seperti biasa.
 
 ## 1. Proyek & API
@@ -43,28 +43,34 @@ Buka **APIs & Services → Credentials → Create credentials → OAuth client I
 
 ## 4. Masukkan ke build
 Buka `admob.json` (file ini tidak ikut di-commit), lalu isi Client ID web tadi:
+Cukup isi baris `GOOGLE_SERVER_CLIENT_ID`; baris lain jangan diubah:
 ```json
-{
-  "ADMOB_NATIVE": "ca-app-pub-3845435069956123/7317787540",
-  "GOOGLE_SERVER_CLIENT_ID": "1234567890-abc...apps.googleusercontent.com"
-}
+"GOOGLE_SERVER_CLIENT_ID": "1234567890-abc...apps.googleusercontent.com"
 ```
 Lalu build seperti biasa: `build_aab.bat` untuk Play, atau
 `flutter build apk --release --dart-define-from-file=admob.json` untuk dipasang ke HP.
 
 ## Cara kerjanya
-- **Login:** Lainnya → Backup & data → **Masuk dengan Google**.
-- **Kapan backup berjalan:** saat aplikasi dibuka (±4 detik setelahnya), setiap 15 menit selama aplikasi terbuka,
-  dan saat aplikasi ditutup atau ditinggal. Saat ditutup tanpa ada perubahan, aplikasi tidak memakai internet sama sekali.
-- **Hanya yang berubah:** trigger SQLite mencatat baris yang berubah ke tabel `change_log`. Yang dikirim hanya
-  baris-baris itu, sebagai file *delta* (JSON, dikompres gzip).
-  Setiap 30 delta, atau bila ada ≥ 800 perubahan sekaligus, aplikasi mengirim satu *snapshot* lengkap
-  lalu menghapus file lama, sehingga Drive tetap ringkas.
-- **Cek data terbaru:** setiap kali backup berjalan, aplikasi lebih dulu memeriksa apakah ada backup lebih baru dari HP lain.
-  Bila ada, backup dijeda dan beranda menampilkan ajakan **Pulihkan**. Data tidak pernah ditimpa otomatis.
-  Pengguna juga bisa memilih **Pakai data HP ini** untuk menggantikan backup di Drive.
-- **Ganti HP / pasang ulang:** di layar pertama, ketuk **Sudah pernah pakai? Pulihkan dari Google Drive**,
-  login, lalu pilih usaha yang mau dipulihkan.
-- **Batasan:** ini fitur backup dan pindah HP, bukan pemakaian bersamaan di dua HP. Bila dua HP mengubah data di waktu
-  yang sama, yang dipakai adalah salah satunya (dipilih pengguna). Foto produk tidak ikut dibackup.
-- **Hapus backup:** di Google Drive (web) buka ⚙️ → Settings → **Manage apps** → KasirPro → **Delete hidden app data**.
+- **Login:** Lainnya → Akun & data → **Masuk dengan Google**, atau tombol **Sudah punya akun?** di layar pertama.
+  Tiap jenis usaha disinkronkan terpisah.
+- **HP pertama:** datanya menjadi isi akun. **HP berikutnya:** bila sudah punya data sendiri, pengguna memilih
+  **Gabungkan** atau **Pakai data akun saja**. Data contoh tidak ikut terkirim tanpa persetujuan.
+- **Kapan berjalan:** perubahan dikirim sekitar 15 detik setelah terjadi dan saat aplikasi ditinggal. Perubahan HP lain
+  diambil tiap ±45 detik selama aplikasi terbuka (5 menit bila belum ada HP lain) dan saat aplikasi dibuka.
+  Tanpa internet kasir tetap jalan; perubahan menyusul.
+- **Penggabungan:** transaksi, item, dan pembayaran dari semua HP dikumpulkan. Stok = jumlah perubahan semua HP, jadi dua HP
+  yang menjual barang sama tetap dihitung keduanya. Untuk data yang diedit di dua HP (mis. harga), edit terakhir menang.
+- **Nomor transaksi** mendapat kode dua huruf per HP (`TRX-261223-KT-0001`) supaya hampir tidak mungkin kembar;
+  bila tetap kembar, salah satunya diberi akhiran.
+- **File di Drive:** `ks2_<usaha>_...json.gz`. Setelah ±40 file kecil, dibuat satu salinan lengkap lalu file lama dihapus.
+- **Kode:** `lib/core/sync/` (`sync_engine.dart` penggabungan, `sync_session.dart` satu putaran, `cloud_sync.dart` jadwal & akun).
+  Tes: `test/sync_test.dart`.
+
+## Batasannya
+- Foto produk tidak ikut; pengaturan printer dan tema tetap per HP.
+- Selama HP belum sinkron, stok yang tampil bisa tertinggal, sehingga dua HP dapat menjual barang terakhir yang sama
+  (stok lalu menjadi minus).
+- Transaksi yang sama dibatalkan di dua HP sebelum sempat sinkron mengembalikan stok dua kali.
+- **Hapus semua data** dan **Pulihkan backup** di HP yang tersambung berlaku untuk semua HP.
+- Semua HP memakai akun Google yang sama, jadi belum ada pembatasan hak akses pemilik dan kasir.
+- **Hapus data akun:** Google Drive (web) → ⚙️ → Settings → **Manage apps** → KasirPro → **Delete hidden app data**.

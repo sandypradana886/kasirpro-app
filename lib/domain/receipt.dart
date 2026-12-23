@@ -1,12 +1,12 @@
 import '../core/business/business.dart';
+import '../core/receipt/receipt_doc.dart';
 import '../core/utils/formatters.dart';
 import '../data/models/sale.dart';
 import '../data/models/order.dart';
 import '../data/models/store_settings.dart';
 import 'cart.dart';
 
-/// Membuat struk teks polos (lebar 32 karakter, cocok untuk dibagikan via
-/// WhatsApp atau dicetak ke printer thermal 58 mm melalui aplikasi lain).
+/// Menyusun isi struk penjualan, serta tiket dapur/SPK sebagai teks.
 abstract final class ReceiptBuilder {
   /// Lebar kolom; 32 = kertas 58 mm. Pakai [withWidth] untuk kertas 80 mm.
   static int width = 32;
@@ -21,62 +21,93 @@ abstract final class ReceiptBuilder {
     }
   }
 
-  static String build(Sale sale, StoreSettings store) {
-    final b = StringBuffer();
-    final line = '-' * width;
+  static String build(Sale sale, StoreSettings store) => doc(sale, store).plain(width);
 
-    b.writeln(_center(store.storeName.toUpperCase()));
-    if (store.showAddressOnReceipt && store.address.trim().isNotEmpty) {
-      for (final part in _wrap(store.address.trim())) {
-        b.writeln(_center(part));
-      }
-    }
-    if (store.phone.trim().isNotEmpty) b.writeln(_center('Telp ${store.phone.trim()}'));
-    b.writeln(line);
-    b.writeln(sale.number);
-    b.writeln(dateTimeText(sale.createdAt));
-    for (final part in _infoLines(sale.info)) {
-      b.writeln(part);
-    }
-    if (sale.isVoided) b.writeln('*** TRANSAKSI DIBATALKAN ***');
-    b.writeln(line);
+  /// Isi struk untuk cetak, gambar, dan teks.
+  static ReceiptDoc doc(Sale sale, StoreSettings store) {
+    final biz = Biz.current;
+    final info = sale.info;
+    final phone = store.phone.trim();
+    final saved = sale.discountAmount + sale.items.fold<int>(0, (a, i) => a + i.discountAmount);
+    return ReceiptDoc(
+      storeName: store.storeName,
+      address: store.showAddressOnReceipt ? store.address.trim() : '',
+      contact: phone.isEmpty ? '' : 'Telp $phone',
+      logo: ReceiptDoc.decodeLogo(store.logo),
+      number: sale.number,
+      date: dateTimeText(sale.createdAt),
+      meta: [
+        if (biz.orderType) ('Pesanan', [info.type.label, if (info.table != null) 'Meja ${info.table}'].join(' · ')),
+        if (info.plate != null || info.vehicle != null)
+          ('Kendaraan', [info.plate ?? 'Tanpa plat', if (info.vehicle != null) info.vehicle!].join(' · ')),
+        if (info.odometer != null) ('KM', thousands(info.odometer!)),
+        if (info.device != null) ('HP', info.device!),
+        if (info.imei != null) ('IMEI', info.imei!),
+        if (info.kelengkapan != null) ('Kelengkapan', info.kelengkapan!),
+        if (info.customer != null) ('Pelanggan', info.customer!),
+        if (info.staffName != null) (biz.staffTitle ?? 'Karyawan', info.staffName!),
+      ],
+      stamp: sale.isVoided ? 'DIBATALKAN' : 'LUNAS',
+      stampTone: sale.isVoided ? StampTone.bad : StampTone.good,
+      items: [
+        for (final i in sale.items)
+          ReceiptItem(
+            name: i.productName,
+            detail: '${qtyText(i.qty)} ${i.unit} x ${thousands(i.unitPrice)}',
+            amount: thousands(i.lineTotal + i.discountAmount),
+            discount: i.discountAmount > 0 ? '-${thousands(i.discountAmount)}' : null,
+            notes: [
+              if (i.staffName != null) 'oleh ${i.staffName}',
+              if (i.note != null && i.note!.trim().isNotEmpty) '* ${i.note!.trim()}',
+            ],
+          ),
+      ],
+      sums: [
+        ('Subtotal', thousands(sale.itemsSubtotal)),
+        if (sale.discountAmount > 0) ('Diskon', '-${thousands(sale.discountAmount)}'),
+        if (sale.serviceAmount > 0) ('Layanan', thousands(sale.serviceAmount)),
+        if (sale.taxAmount > 0) ('Pajak', thousands(sale.taxAmount)),
+      ],
+      total: rupiah(sale.total),
+      payments: [(sale.paymentMethod.label, thousands(sale.paidAmount))],
+      highlight: sale.paymentMethod == PaymentMethod.cash ? ('Kembali', thousands(sale.changeAmount)) : null,
+      savings: saved > 0 ? rupiah(saved) : null,
+      footer: store.receiptFooter.trim(),
+    );
+  }
 
-    for (final item in sale.items) {
-      for (final part in _wrap(item.productName)) {
-        b.writeln(part);
-      }
-      final left = '  ${qtyText(item.qty)} ${item.unit} x ${thousands(item.unitPrice)}';
-      b.writeln(_row(left, thousands(item.lineTotal + item.discountAmount)));
-      if (item.discountAmount > 0) {
-        b.writeln(_row('  Diskon', '-${thousands(item.discountAmount)}'));
-      }
-      if (item.staffName != null) {
-        b.writeln('  oleh ${item.staffName}');
-      }
-      if (item.note != null && item.note!.trim().isNotEmpty) {
-        for (final part in _wrap('* ${item.note!.trim()}', indent: 2)) {
-          b.writeln(part);
-        }
-      }
-    }
-
-    b.writeln(line);
-    b.writeln(_row('Subtotal', thousands(sale.itemsSubtotal)));
-    if (sale.discountAmount > 0) b.writeln(_row('Diskon', '-${thousands(sale.discountAmount)}'));
-    if (sale.serviceAmount > 0) b.writeln(_row('Layanan', thousands(sale.serviceAmount)));
-    if (sale.taxAmount > 0) b.writeln(_row('Pajak', thousands(sale.taxAmount)));
-    b.writeln(_row('TOTAL', rupiah(sale.total)));
-    b.writeln(_row(sale.paymentMethod.label, thousands(sale.paidAmount)));
-    if (sale.paymentMethod == PaymentMethod.cash) {
-      b.writeln(_row('Kembali', thousands(sale.changeAmount)));
-    }
-    b.writeln(line);
-    if (store.receiptFooter.trim().isNotEmpty) {
-      for (final part in _wrap(store.receiptFooter.trim())) {
-        b.writeln(_center(part));
-      }
-    }
-    return b.toString().trimRight();
+  /// Transaksi contoh untuk pratinjau di Pengaturan.
+  static Sale sample({DateTime? at}) {
+    SaleItem item(String name, String unit, double qty, int price, {int discount = 0}) => SaleItem(
+          id: 0,
+          saleId: 0,
+          productId: null,
+          productName: name,
+          unit: unit,
+          qty: qty,
+          unitPrice: price,
+          originalPrice: price,
+          costPrice: 0,
+          discountAmount: discount,
+          lineTotal: (price * qty).round() - discount,
+        );
+    final unit = Biz.current.defaultUnit;
+    return Sale(
+      id: 0,
+      number: 'TRX-CONTOH-0001',
+      createdAt: at ?? DateTime.now(),
+      items: [item('Contoh produk A', unit, 2, 15000), item('Contoh produk B', unit, 1, 25000, discount: 5000)],
+      itemsSubtotal: 50000,
+      discountAmount: 0,
+      total: 50000,
+      costTotal: 0,
+      paymentMethod: PaymentMethod.cash,
+      paidAmount: 100000,
+      changeAmount: 50000,
+      status: SaleStatus.completed,
+      itemQty: 3,
+      info: const OrderInfo(customerName: 'Budi'),
+    );
   }
 
   /// Baris identitas transaksi sesuai jenis usaha.

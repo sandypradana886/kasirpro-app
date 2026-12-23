@@ -9,6 +9,8 @@
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <application
         android:label="KasirPro"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
@@ -33,6 +35,16 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- Memberi WhatsApp akses baca ke gambar struk (hanya folder cache/struk). -->
+        <provider
+            android:name=".ReceiptFileProvider"
+            android:authorities="${applicationId}.struk"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/receipt_paths" />
+        </provider>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

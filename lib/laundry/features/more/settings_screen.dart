@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
+import '../../../core/receipt/logo_field.dart';
 import '../../core/theme/app_palette.dart';
 import '../../core/theme/tokens.dart';
 import '../../core/widgets/common.dart';
@@ -87,6 +88,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     await ref.read(settingsProvider.notifier).save(ref.read(settingsProvider).copyWith(
           themePref: next.themePref,
           showAddressOnNota: next.showAddressOnNota,
+          logo: next.logo,
         ));
   }
 
@@ -143,6 +145,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             decoration: const InputDecoration(labelText: 'Jam buka', hintText: '08.00 – 21.00'),
           ),
           title('Nota & pesan WhatsApp'),
+          LogoField(value: _s.logo, onChanged: (v) => _applyNow(_s.copyWith(logo: v))),
+          const SizedBox(height: Space.m),
           TextField(
             controller: _payInfo,
             maxLines: 3,

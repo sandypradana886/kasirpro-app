@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Identitas HP untuk sinkron tidak boleh ikut tersalin ke HP lain. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="sync_device" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="sync_device" />
+    </device-transfer>
+</data-extraction-rules>

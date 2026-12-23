@@ -2,6 +2,8 @@ import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
+import '../../../core/utils/number_code.dart';
+
 /// Pembungkus database SQLite.
 ///
 /// Aturan konsistensi:
@@ -162,7 +164,7 @@ class AppDatabase {
 
 /// Format nomor nota: LD-yyMMdd-NNN (urut per hari) — pendek agar mudah
 /// ditulis di label kantong cucian.
-String orderNumberPrefix(DateTime at) => 'LD-${DateFormat('yyMMdd').format(at)}-';
+String orderNumberPrefix(DateTime at) => 'LD-${DateFormat('yyMMdd').format(at)}-${NumberCode.prefix}';
 
 String formatOrderNumber(DateTime at, int sequence) => '${orderNumberPrefix(at)}${sequence.toString().padLeft(3, '0')}';
 
@@ -170,13 +172,13 @@ String formatOrderNumber(DateTime at, int sequence) => '${orderNumberPrefix(at)}
 Future<String> nextOrderNumber(DatabaseExecutor txn, DateTime at) async {
   final prefix = orderNumberPrefix(at);
   final rows = await txn.rawQuery(
-    'SELECT number FROM orders WHERE number LIKE ? ORDER BY length(number) DESC, number DESC LIMIT 1',
-    ['$prefix%'],
+    'SELECT number FROM orders WHERE number GLOB ? ORDER BY length(number) DESC, number DESC LIMIT 1',
+    ['$prefix[0-9]*'],
   );
   var next = 1;
   if (rows.isNotEmpty) {
     final last = rows.first['number'] as String;
-    next = (int.tryParse(last.substring(prefix.length)) ?? 0) + 1;
+    next = (int.tryParse(RegExp(r'^\d+').stringMatch(last.substring(prefix.length)) ?? '') ?? 0) + 1;
   }
   return formatOrderNumber(at, next);
 }

@@ -4,6 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../receipt/receipt_doc.dart';
+import '../receipt/receipt_escpos.dart';
+
 class PrinterConfig {
   const PrinterConfig({this.mac, this.name, this.width58 = true, this.autoPrint = false, this.copies = 1});
   final String? mac;
@@ -109,14 +112,22 @@ abstract final class ThermalPrinter {
   }
 
   /// Mencetak teks struk. [build] menerima lebar kolom printer.
-  static Future<void> printText(String Function(int columns) build, {PrinterConfig? using}) async {
+  static Future<void> printText(String Function(int columns) build, {PrinterConfig? using}) =>
+      printBytes((c) async => EscPos.document(build(c.columns)), using: using);
+
+  /// Mencetak struk/nota bergaya beserta logonya.
+  static Future<void> printReceipt(ReceiptDoc doc, {PrinterConfig? using}) => printBytes(
+        (c) async => ReceiptEscPos.build(doc,
+            columns: c.columns, logo: await MonoImage.logo(doc.logo, width58: c.width58)),
+        using: using,
+      );
+
+  static Future<void> printBytes(Future<List<int>> Function(PrinterConfig c) build, {PrinterConfig? using}) async {
     final c = using ?? await load();
     final mac = c.mac;
     if (mac == null) throw PrintException('Belum ada printer. Pilih printer di Lainnya → Printer struk.');
-    final bytes = <int>[];
-    for (var i = 0; i < c.copies.clamp(1, 3); i++) {
-      bytes.addAll(EscPos.document(build(c.columns)));
-    }
+    final one = await build(c);
+    final bytes = [for (var i = 0; i < c.copies.clamp(1, 3); i++) ...one];
     await _send(bytes, mac);
   }
 
@@ -135,40 +146,43 @@ abstract final class ThermalPrinter {
 
 /// Perintah ESC/POS dasar yang didukung hampir semua printer thermal murah.
 abstract final class EscPos {
-  static const _init = [0x1B, 0x40];
-  static const _codepage = [0x1B, 0x74, 0x00]; // PC437
+  /// Reset, lalu huruf PC437.
+  static const start = [0x1B, 0x40, 0x1B, 0x74, 0x00];
   static const _boldOn = [0x1B, 0x45, 0x01], _boldOff = [0x1B, 0x45, 0x00];
-  static const _feed = [0x1B, 0x64, 0x04];
-  static const _cut = [0x1D, 0x56, 0x42, 0x00];
+  static const _tallOn = [0x1D, 0x21, 0x01], _tallOff = [0x1D, 0x21, 0x00];
 
-  /// Baris pertama (nama toko) dan TOTAL dicetak tebal.
+  /// Dorong kertas, lalu potong (bila printer punya pemotong).
+  static const end = [0x1B, 0x64, 0x04, 0x1D, 0x56, 0x42, 0x00];
+
+  /// Tiket dapur, SPK, dan tes cetak. Judul (baris pertama), estimasi, dan
+  /// menu di tiket dapur dicetak tinggi supaya terbaca dari jauh.
   static List<int> document(String text) {
-    final out = <int>[..._init, ..._codepage];
-    for (final raw in text.split('\n')) {
+    final out = <int>[...start];
+    for (final (i, raw) in text.split('\n').indexed) {
       final line = ascii(raw);
-      final bold = _isEmphasis(line);
-      if (bold) out.addAll(_boldOn);
+      final bold = i == 0 || _isEmphasis(line);
+      if (bold) out.addAll([..._tallOn, ..._boldOn]);
       out
         ..addAll(latin1.encode(line))
         ..add(0x0A);
-      if (bold) out.addAll(_boldOff);
+      if (bold) out.addAll([..._boldOff, ..._tallOff]);
     }
-    out
-      ..addAll(_feed)
-      ..addAll(_cut);
-    return out;
+    return out..addAll(end);
   }
+
+  /// Baris menu tiket dapur, mis. "2x ES KOPI SUSU".
+  static final _qtyLine = RegExp(r'^\d+([.,]\d+)?x ');
 
   static bool _isEmphasis(String l) {
     final t = l.trim();
-    return t.startsWith('TOTAL') || t.startsWith('SISA BAYAR') || t.startsWith('ESTIMASI') || t.startsWith('***');
+    return t.startsWith('TOTAL') || t.startsWith('SISA BAYAR') || t.startsWith('ESTIMASI') || t.startsWith('***') || _qtyLine.hasMatch(l);
   }
 
   /// Printer thermal tidak punya huruf Unicode: ganti ke padanan ASCII.
   static String ascii(String s) {
     const map = {
       '·': '-', '—': '-', '–': '-', '•': '*', '…': '...', '’': "'", '‘': "'", '“': '"', '”': '"',
-      '×': 'x', '≈': '~', '→': '->', '✓': 'v', ' ': ' ',
+      '×': 'x', '²': '2', '≈': '~', '→': '->', '✓': 'v', ' ': ' ',
     };
     final b = StringBuffer();
     for (final r in s.runes) {

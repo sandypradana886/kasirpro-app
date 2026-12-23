@@ -8,6 +8,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/ads/ad_rules.dart';
 import '../core/ads/ads.dart';
 import '../core/brand/brand.dart';
 import '../core/brand/splash_screen.dart';
@@ -84,11 +85,14 @@ class _BootAppState extends State<BootApp> {
       await initializeDateFormatting('id_ID');
       final prefs = _prefs ?? await SharedPreferences.getInstance();
       _prefs = prefs;
+      final type = BusinessSwitch.saved(prefs);
       if (_firstBoot) {
         _firstBoot = false;
-        unawaited(Ads.init());
+        await AdRules.recordOpen(prefs, started);
+        unawaited(Ads.init(prefs));
+        // Hanya saat aplikasi dibuka, dan hanya bila usahanya sudah disiapkan.
+        if (type != null && !Setup.needed(prefs, type)) AppOpenAds.prepare(prefs);
       }
-      final type = BusinessSwitch.saved(prefs);
       if (type == null) {
         await _waitSplash(started);
         if (mounted) setState(() => _phase = _Phase.pick);
@@ -117,6 +121,7 @@ class _BootAppState extends State<BootApp> {
       await CloudSync.instance.attach(db.db, SyncSpecs.pos(type.name), prefs,
           onRestored: () => BusinessSwitch.reload.value++);
       await _waitSplash(started);
+      await AppOpenAds.showIfReady(prefs);
       if (!mounted) return;
       setState(() {
         _db = db;
@@ -154,7 +159,13 @@ class _BootAppState extends State<BootApp> {
           final mq = MediaQuery.of(context);
           final system = mq.textScaler.clamp(minScaleFactor: 1.0, maxScaleFactor: 1.3).scale(14) / 14;
           return MediaQuery(
-              data: mq.copyWith(textScaler: TextScaler.linear(system * AppTheme.poppinsScale)), child: child!);
+            data: mq.copyWith(textScaler: TextScaler.linear(system * AppTheme.poppinsScale)),
+            // Layar tanpa AppBar tetap mendapat ikon status bar yang kontras (tema di sini selalu terang).
+            child: AnnotatedRegion<SystemUiOverlayStyle>(
+              value: SystemUiOverlayStyle.dark.copyWith(statusBarColor: Colors.transparent),
+              child: child!,
+            ),
+          );
         },
         home: home,
       );
@@ -188,7 +199,7 @@ class _BootAppState extends State<BootApp> {
           SetupWizard(onDone: _finishSetup),
         ),
       _Phase.loading => Directionality(
-          key: ValueKey('splash-${_brandKnown ? Biz.current.type.name : 'kasirpro'}'),
+          key: const ValueKey('splash'),
           textDirection: TextDirection.ltr,
           child: AnnotatedRegion<SystemUiOverlayStyle>(
             value: SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent),

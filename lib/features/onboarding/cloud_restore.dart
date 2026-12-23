@@ -12,7 +12,7 @@ import '../../data/db/demo_seeder.dart';
 import '../../laundry/data/db/app_database.dart' as laundry;
 import 'setup.dart';
 
-/// Pemasangan baru: masuk Google → pilih usaha yang punya backup → pulihkan
+/// Pemasangan baru: masuk Google → pilih usaha yang ada di akun → data diambil
 /// → buka aplikasi. Wizard & data contoh dilewati.
 abstract final class CloudRestoreFlow {
   static Future<void> run(BuildContext context) async {
@@ -38,7 +38,9 @@ abstract final class CloudRestoreFlow {
         if (found[t.name] != null) (t, found[t.name]!),
     ]..sort((a, b) => b.$2.compareTo(a.$2));
     if (options.isEmpty) {
-      say('Belum ada backup KasirPro di akun ${GoogleAccount.email.value ?? ''}.');
+      // Akun baru: usaha yang dipilih setelah ini langsung tersambung.
+      await (await SharedPreferences.getInstance()).setBool('cloud_backup_on', true);
+      say('Sudah masuk sebagai ${GoogleAccount.email.value ?? ''}. Akun ini masih kosong, silakan pilih jenis usaha.');
       return;
     }
     final type = await showModalBottomSheet<BusinessType>(
@@ -48,7 +50,7 @@ abstract final class CloudRestoreFlow {
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-            child: Text('Pilih data yang dipulihkan', style: Theme.of(c).textTheme.titleLarge),
+            child: Text('Pilih usaha yang dibuka', style: Theme.of(c).textTheme.titleLarge),
           ),
           for (final (t, time) in options)
             ListTile(
@@ -57,7 +59,7 @@ abstract final class CloudRestoreFlow {
                 child: Icon(Businesses.of(t).icon, color: Colors.white, size: 20),
               ),
               title: Text(Businesses.of(t).title),
-              subtitle: Text('Backup terakhir ${DateFormat('d MMM yyyy, HH:mm', 'id_ID').format(time)}'),
+              subtitle: Text('Terakhir disinkronkan ${DateFormat('d MMM yyyy, HH:mm', 'id_ID').format(time)}'),
               onTap: () => Navigator.pop(c, t),
             ),
           const SizedBox(height: 12),
@@ -65,7 +67,7 @@ abstract final class CloudRestoreFlow {
       ),
     );
     if (type == null || !context.mounted) return;
-    _progress(context, 'Mengunduh & memulihkan data…');
+    _progress(context, 'Mengambil data dari akun…');
     try {
       await _restore(type);
     } catch (e) {
@@ -83,7 +85,7 @@ abstract final class CloudRestoreFlow {
     if (type == BusinessType.laundry) {
       final db = await laundry.AppDatabase.open();
       try {
-        await CloudSync.restoreInto(db.db, SyncSpecs.laundry, prefs, interactive: true);
+        await CloudSync.joinInto(db.db, SyncSpecs.laundry, prefs);
       } finally {
         await db.db.close();
       }
@@ -93,7 +95,7 @@ abstract final class CloudRestoreFlow {
     } else {
       final db = await AppDatabase.open();
       try {
-        await CloudSync.restoreInto(db.db, SyncSpecs.pos(type.name), prefs, interactive: true);
+        await CloudSync.joinInto(db.db, SyncSpecs.pos(type.name), prefs);
       } finally {
         await db.db.close();
       }
@@ -102,7 +104,6 @@ abstract final class CloudRestoreFlow {
     }
     await Setup.markDone(prefs, type);
     await prefs.setBool('cloud_backup_on', true);
-    await prefs.setInt('sync_last_ok_${type.name}', DateTime.now().millisecondsSinceEpoch);
   }
 
   static void _progress(BuildContext context, String label) => showDialog<void>(

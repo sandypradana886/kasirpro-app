@@ -10,8 +10,8 @@ Semua file ada di `D:\MSTech\Kasir\KasirPro\`. Kerjakan berurutan.
          - https://sandypradana886.github.io/kasirpro/ (landing page)
          - https://sandypradana886.github.io/kasirpro/privacy.html (kebijakan privasi — alamat ini tertanam di aplikasi)
       Tombol "Dapatkan di Google Play" di landing page baru berfungsi setelah aplikasi terbit untuk umum.
-- [ ] **Siapkan login Google untuk backup Drive** — ikuti `store/GOOGLE-DRIVE-SETUP.md`, isi `GOOGLE_SERVER_CLIENT_ID`
-      di `admob.json`, lalu build ulang. Tanpa itu fitur backup Google Drive tersembunyi (fitur lain tetap jalan).
+- [ ] **Siapkan login Google untuk sinkron antar-HP** — ikuti `store/GOOGLE-DRIVE-SETUP.md`, isi `GOOGLE_SERVER_CLIENT_ID`
+      di `admob.json`, lalu build ulang. Tanpa itu login & sinkron tidak tersedia (fitur lain tetap jalan).
       Setelah AAB pertama diunggah, tambahkan SHA-1 **App signing key** dari Play Console sebagai client Android di Google Cloud.
 - [ ] **Cadangkan kunci upload** `android/upload-keystore.jks` + `android/key.properties` ke tempat aman
       (mis. Google Drive pribadi). Kehilangan kunci = tidak bisa update aplikasi (kecuali reset via dukungan Google).
@@ -27,7 +27,7 @@ Play Console → **Buat aplikasi**
 | Bagian | Jawaban |
 |---|---|
 | Kebijakan privasi | `https://sandypradana886.github.io/kasirpro/privacy.html` |
-| Akses aplikasi | **Semua fungsi tersedia tanpa akses khusus** (login Google hanya opsional untuk backup Drive; tidak perlu akun uji) |
+| Akses aplikasi | **Semua fungsi tersedia tanpa akses khusus** (login Google hanya opsional untuk sinkron antar-HP; tidak perlu akun uji) |
 | Iklan | **Ya, aplikasi saya berisi iklan** |
 | Rating konten | Email: sandy.pradana8886@gmail.com · Kategori: **Semua jenis aplikasi lainnya / Utilitas, Produktivitas, Komunikasi** · semua pertanyaan kekerasan/seksual/narkoba/judi/UGC: **Tidak**; "berbagi lokasi pengguna": **Tidak**; "membeli barang digital": **Tidak** |
 | Target audiens | **18 tahun ke atas** saja; tidak menarik bagi anak |
@@ -40,7 +40,7 @@ Play Console → **Buat aplikasi**
 ### Keamanan data
 - Apakah aplikasi mengumpulkan atau membagikan data pengguna yang diwajibkan? **Ya** (karena SDK AdMob)
 - Semua data dienkripsi saat transit? **Ya**
-- Cara pengguna meminta penghapusan data: data usaha di HP dihapus lewat aplikasi/uninstall; backup Google Drive dihapus pengguna sendiri
+- Cara pengguna meminta penghapusan data: data usaha di HP dihapus lewat aplikasi/uninstall; data sinkron di Google Drive dihapus pengguna sendiri
   lewat Google Drive → Setelan → Kelola aplikasi → KasirPro → Hapus data aplikasi tersembunyi (tercantum di kebijakan privasi).
   Pertanyaan "akun dibuat di aplikasi?": **Tidak** (login Google hanya untuk mengakses Drive milik pengguna).
 - Jenis data (semuanya **dikumpulkan & dibagikan**, oleh SDK pihak ketiga, **tidak wajib diproses sementara**, **tidak bisa ditolak** kecuali lewat pengaturan iklan perangkat):
@@ -50,7 +50,7 @@ Play Console → **Buat aplikasi**
   | Aktivitas aplikasi | **Interaksi aplikasi** | Iklan atau pemasaran, Analisis |
   | Info & performa aplikasi | **Log error**, **Diagnostik** | Analisis, Pencegahan penipuan |
   | ID perangkat atau lainnya | **ID perangkat atau ID lainnya** | Iklan atau pemasaran, Pencegahan penipuan |
-- Tambahan karena **backup Google Drive** (opsional, dikirim ke Drive pengguna sendiri, tidak ke server developer).
+- Tambahan karena **sinkron lewat Google Drive** (opsional, dikirim ke Drive pengguna sendiri, tidak ke server developer).
   Deklarasikan dengan jujur sebagai **dikumpulkan, tidak dibagikan**, **opsional**, tujuan **Fungsi aplikasi**:
   | Kategori | Jenis |
   |---|---|
@@ -101,6 +101,8 @@ Terjemahan **English (United States) – en-US**: Listingan toko → Kelola terj
 - applicationId `com.sandika.kasirpro` · versionCode 1 · versionName 1.0.0 · minSdk 24 · targetSdk 36
 - Izin: Kamera (pindai barcode/foto produk), Internet & ID iklan (AdMob), Perangkat di sekitar/Bluetooth (printer struk,
   `neverForLocation`). Tidak ada izin lokasi, kontak, SMS, penyimpanan.
-- Backup: Google Drive appDataFolder (scope `drive.appdata`), Client ID web lewat `GOOGLE_SERVER_CLIENT_ID` di `admob.json`.
-- AdMob App ID `ca-app-pub-3845435069956123~2257032554`, unit Native `ca-app-pub-3845435069956123/7317787540`.
+- Sinkron: Google Drive appDataFolder (scope `drive.appdata`), Client ID web lewat `GOOGLE_SERVER_CLIENT_ID` di `admob.json`.
+- AdMob App ID `ca-app-pub-3845435069956123~2257032554`, unit Native `ca-app-pub-3845435069956123/7317787540`,
+  Pembuka `ca-app-pub-3845435069956123/3022860836`, Berhadiah `ca-app-pub-3845435069956123/8269795570`.
+- Batasi iklan pinjol: ikuti `store/ADMOB-BLOKIR-PINJOL.md`.
 - File mapping R8 & simbol native sudah ikut di dalam AAB.

@@ -10,7 +10,7 @@ import 'seeders/warung_seed.dart';
 
 /// Mengisi data contoh sesuai jenis usaha aktif, sekali per jenis usaha,
 /// agar pengguna baru langsung bisa mencoba semua fitur. Data contoh bisa
-/// dihapus dari Lainnya → Backup & data.
+/// dihapus dari Lainnya → Akun & data.
 class DemoSeeder {
   DemoSeeder(this.db, this.prefs);
 

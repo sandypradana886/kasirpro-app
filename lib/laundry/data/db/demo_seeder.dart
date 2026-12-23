@@ -16,7 +16,7 @@ import 'app_database.dart';
 /// - **Daftar layanan & harga** umum laundry kiloan/satuan — selalu, sekali saja,
 ///   karena itu titik awal yang berguna (harga bisa diubah).
 /// - **Data contoh** (pelanggan, nota ±2 minggu, pengeluaran) agar aplikasi bisa
-///   langsung dicoba. Bisa dihapus dari Lainnya → Backup & data.
+///   langsung dicoba. Bisa dihapus dari Lainnya → Akun & data.
 class DemoSeeder {
   DemoSeeder(this.db, this.prefs);
 

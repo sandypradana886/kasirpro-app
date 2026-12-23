@@ -11,7 +11,6 @@ import '../../core/widgets/common.dart';
 import '../../data/models/sale.dart';
 import '../../core/print/thermal_printer.dart';
 import '../../data/models/store_settings.dart';
-import '../../domain/receipt.dart';
 import '../sales/receipt_actions.dart';
 import '../sales/receipt_view.dart';
 
@@ -102,7 +101,7 @@ class _SaleSuccessScreenState extends ConsumerState<SaleSuccessScreen> {
                 ),
               ),
               const SizedBox(height: Space.l),
-              ReceiptPaper(text: ReceiptBuilder.build(s, store)),
+              SaleReceipt(sale: s, store: store),
               const SizedBox(height: Space.l),
               ReceiptActions(sale: s, store: store),
             ],

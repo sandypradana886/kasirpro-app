@@ -44,11 +44,11 @@ FOR EVERY BUSINESS
 • Ready in a minute: guided setup, optional sample data
 • 100% offline — your data stays on your phone
 • Print receipts straight to a 58/80 mm Bluetooth thermal printer, even automatically after payment
-• Send receipts to a saved customer's WhatsApp
+• Send a clean receipt image to a customer's WhatsApp, with your store logo
 • Cash, bank transfer and QRIS (recorded), automatic change
 • Item and order discounts
 • Daily, weekly and monthly reports: revenue, gross profit, best sellers, payment methods
-• Optional automatic backup to your own Google Drive (only changed data); restore on a new phone
+• Optional: sign in with the same Google account on several phones to keep products, stock and sales in sync
 • Dark mode
 
 Your business data is never sent to our servers. KasirPro is free and ad-supported; ads never appear on the checkout or payment screens.

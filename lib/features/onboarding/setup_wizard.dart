@@ -287,7 +287,7 @@ class _SetupWizardState extends State<SetupWizard> {
 
   Widget _start() => _page0(
         'Mau mulai bagaimana?',
-        'Data contoh membantu mengenal aplikasi. Kapan pun bisa dihapus dari Lainnya → Backup & data.',
+        'Data contoh membantu mengenal aplikasi. Kapan pun bisa dihapus dari Lainnya → Akun & data.',
         [
           _ChoiceCard(
             selected: _useDemo,
@@ -486,7 +486,7 @@ class _SetupWizardState extends State<SetupWizard> {
               (Icons.chat_outlined, 'Kirim kabar cucian siap ke pelanggan lewat WhatsApp dengan sekali ketuk.'),
             ],
         },
-        (Icons.cloud_upload_outlined, 'Buat backup rutin dari Lainnya → Backup & data agar data aman.'),
+        (Icons.cloud_upload_outlined, 'Buat backup rutin dari Lainnya → Akun & data agar data aman.'),
       ];
 }
 

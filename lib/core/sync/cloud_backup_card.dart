@@ -26,7 +26,10 @@ String cloudErrorText(Object e) {
     };
   }
   if (e is DriveException) {
-    return e.unauthorized ? 'Izin Google Drive ditolak.' : 'Google Drive sedang bermasalah (${e.status}).';
+    if (e.full) return 'Google Drive Anda penuh. Kosongkan sebagian lalu coba lagi.';
+    return e.unauthorized
+        ? 'Izin Google Drive belum diberikan. Coba lagi dan centang izin Google Drive.'
+        : 'Google Drive sedang bermasalah (${e.status}).';
   }
   if (e is StateError) return e.message;
   return 'Tidak dapat terhubung. Periksa internet lalu coba lagi.';
@@ -46,224 +49,273 @@ Future<bool> _confirm(BuildContext context, String title, String message, String
     ) ??
     false;
 
-Future<void> confirmCloudRestore(BuildContext context) async {
-  final ok = await _confirm(
-    context,
-    'Pulihkan dari Google Drive?',
-    'Data usaha ini di HP ini akan diganti dengan backup terbaru di Google Drive. '
-        'Perubahan di HP ini yang belum sempat dibackup akan hilang.',
-    'Pulihkan',
-  );
-  if (!ok || !context.mounted) return;
-  final messenger = ScaffoldMessenger.maybeOf(context);
+void _say(BuildContext context, String message) {
+  if (message.isNotEmpty) ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(message)));
+}
+
+/// Menampilkan [label] sampai [task] selesai. Kesalahan ditampilkan sebagai pesan.
+Future<bool> _withProgress(BuildContext context, String label, Future<void> Function() task) async {
+  final navigator = Navigator.of(context, rootNavigator: true);
+  var open = true;
   showDialog<void>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => const PopScope(
+    builder: (_) => PopScope(
       canPop: false,
       child: AlertDialog(
         content: Row(children: [
-          SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 3)),
-          SizedBox(width: 20),
-          Expanded(child: Text('Mengunduh & memulihkan data…')),
+          const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 3)),
+          const SizedBox(width: 20),
+          Expanded(child: Text(label)),
         ]),
       ),
     ),
-  );
+  ).whenComplete(() => open = false);
+  Object? error;
   try {
-    await CloudSync.instance.restoreLatest(); // aplikasi dimuat ulang setelah ini
+    await task();
   } catch (e) {
-    if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
-    messenger?.showSnackBar(SnackBar(content: Text(cloudErrorText(e))));
+    debugPrint('Akun: $e');
+    error = e;
   }
+  // Bila aplikasi dimuat ulang, dialognya sudah ikut hilang.
+  if (open && navigator.mounted) navigator.pop();
+  if (error != null && context.mounted) _say(context, cloudErrorText(error));
+  return error == null;
 }
 
-/// Kartu "Backup otomatis Google Drive" di layar Backup & data.
-class CloudBackupCard extends StatefulWidget {
-  const CloudBackupCard({super.key});
-
-  @override
-  State<CloudBackupCard> createState() => _CloudBackupCardState();
+/// Masuk akun Google lalu menyambungkan usaha yang sedang dibuka.
+Future<void> signInAndConnect(BuildContext context) async {
+  final ok = await _withProgress(context, 'Menghubungkan ke Google…', () async {
+    await GoogleAccount.signIn();
+    await CloudSync.instance.enable();
+  });
+  if (ok && context.mounted) await connectBusiness(context);
 }
 
-class _CloudBackupCardState extends State<CloudBackupCard> {
-  bool _busy = false;
+/// Menentukan nasib data di HP ini, lalu menyambungkannya ke akun.
+Future<void> connectBusiness(BuildContext context) async {
   final sync = CloudSync.instance;
-
-  Future<void> _do(Future<void> Function() task) async {
-    setState(() => _busy = true);
-    try {
-      await task();
-    } catch (e) {
-      final msg = cloudErrorText(e);
-      if (mounted && msg.isNotEmpty) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+  if (sync.linked) {
+    await sync.sync(interactive: true);
+    return;
   }
+  JoinInfo? info;
+  final ok = await _withProgress(context, 'Memeriksa data di akun…', () async {
+    info = await sync.joinInfo(interactive: true);
+  });
+  if (!ok || !context.mounted) return;
+  final i = info!;
 
-  Future<void> _signIn() => _do(() async {
-        await GoogleAccount.signIn();
-        await sync.enable();
-        await sync.sync(interactive: true);
-      });
+  var mode = SyncJoin.merge;
+  var clearDemo = false;
+  if (i.remote && (i.demo || !i.local)) {
+    if (i.demo) {
+      final go = await _confirm(context, 'Ambil data dari akun?',
+          'Data contoh di HP ini akan diganti dengan data usaha di akun Anda.', 'Ambil data');
+      if (!go) return;
+    }
+    mode = SyncJoin.replace;
+  } else if (i.remote) {
+    final picked = await _choose(
+      context,
+      'Akun ini sudah punya data',
+      const [
+        (
+          'merge',
+          Icons.merge_rounded,
+          'Gabungkan',
+          'Data HP ini dan data akun disatukan. Untuk barang yang sama, harga dan stok mengikuti data akun.'
+        ),
+        ('replace', Icons.cloud_download_outlined, 'Pakai data akun saja', 'Data di HP ini diganti dan tidak bisa dikembalikan.'),
+      ],
+    );
+    if (picked == null) return;
+    if (picked == 'replace') mode = SyncJoin.replace;
+  } else if (i.demo) {
+    final picked = await _choose(
+      context,
+      'HP ini masih berisi data contoh',
+      const [
+        ('clear', Icons.cleaning_services_outlined, 'Hapus data contoh', 'Mulai dari kosong, lalu sinkron. Semua transaksi percobaan ikut terhapus.'),
+        ('keep', Icons.inventory_2_outlined, 'Tetap pakai', 'Data contoh ikut tampil di semua HP Anda.'),
+      ],
+    );
+    if (picked == null) return;
+    clearDemo = picked == 'clear';
+  }
+  if (!context.mounted) return;
+  // Setelah berhasil, aplikasi dimuat ulang dengan data gabungan.
+  await _withProgress(context, 'Menyamakan data…', () => sync.join(mode, clearDemo: clearDemo));
+}
 
-  Future<void> _signOut() async {
-    final ok = await _confirm(context, 'Keluar dari akun Google?',
-        'Backup otomatis berhenti. Backup yang sudah ada di Google Drive tetap tersimpan.', 'Keluar');
-    if (!ok) return;
-    await _do(() async {
+Future<String?> _choose(BuildContext context, String title, List<(String, IconData, String, String)> options) =>
+    showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (c) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+            child: Text(title, style: Theme.of(c).textTheme.titleLarge),
+          ),
+          for (final (value, icon, label, detail) in options)
+            ListTile(
+              leading: Icon(icon),
+              title: Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: Text(detail),
+              onTap: () => Navigator.pop(c, value),
+            ),
+          const SizedBox(height: 12),
+        ]),
+      ),
+    );
+
+/// Kartu akun & sinkron di layar Akun & data.
+class AccountCard extends StatelessWidget {
+  const AccountCard({super.key});
+
+  Future<void> _signOut(BuildContext context) async {
+    final sync = CloudSync.instance;
+    final waiting = sync.status.value.pending;
+    final ok = await _confirm(
+      context,
+      'Keluar dari akun?',
+      'Data tetap ada di HP ini, tetapi tidak lagi disamakan dengan HP lain.'
+          '${waiting > 0 ? ' $waiting perubahan belum terkirim dan baru dikirim setelah Anda masuk lagi.' : ''}',
+      'Keluar',
+    );
+    if (!ok || !context.mounted) return;
+    await _withProgress(context, 'Keluar…', () async {
       await sync.disable();
       await GoogleAccount.signOut();
     });
   }
 
-  Future<void> _overwrite() async {
-    final ok = await _confirm(
-      context,
-      'Pakai data HP ini?',
-      'Backup dari HP lain di Google Drive akan diganti dengan data di HP ini.',
-      'Ganti backup',
-    );
-    if (ok) await _do(sync.overwriteRemote);
-  }
-
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    final muted = scheme.onSurfaceVariant;
+    final sync = CloudSync.instance;
     return ValueListenableBuilder<String?>(
       valueListenable: GoogleAccount.email,
       builder: (context, email, _) => ValueListenableBuilder<SyncStatus>(
         valueListenable: sync.status,
-        builder: (context, st, _) {
-          final on = email != null && sync.enabled;
-          final running = st.state == SyncState.running;
-          return Card(
-            margin: EdgeInsets.zero,
-            elevation: 0,
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16), side: BorderSide(color: scheme.outlineVariant)),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Icon(Icons.cloud_sync_rounded, color: scheme.primary),
-                  const SizedBox(width: 12),
-                  Expanded(child: Text('Backup otomatis Google Drive', style: text.titleMedium)),
-                  if (on)
-                    PopupMenuButton<String>(
-                      tooltip: 'Lainnya',
-                      onSelected: (v) => v == 'out' ? _signOut() : null,
-                      itemBuilder: (_) => const [PopupMenuItem(value: 'out', child: Text('Keluar akun Google'))],
-                    ),
-                ]),
-                const SizedBox(height: 8),
-                if (!GoogleAccount.configured)
-                  Text('Belum tersedia di versi aplikasi ini.', style: TextStyle(color: muted))
-                else if (!on) ...[
-                  Text(
-                    'Masuk dengan akun Google agar data otomatis dicadangkan ke Google Drive Anda: '
-                    'saat aplikasi ditutup dan setiap 15 menit. Hanya data yang berubah yang dikirim, '
-                    'jadi cepat dan hemat kuota. Ganti HP? Cukup masuk lagi dan pulihkan.',
-                    style: TextStyle(color: muted),
-                  ),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.icon(
-                      onPressed: _busy ? null : _signIn,
-                      icon: _busy
-                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                          : const Icon(Icons.login_rounded),
-                      label: const Text('Masuk dengan Google'),
-                    ),
-                  ),
-                ] else ...[
-                  Text(email, style: const TextStyle(fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 4),
-                  Row(children: [
-                    if (running)
-                      const Padding(
-                        padding: EdgeInsets.only(right: 8),
-                        child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
-                      ),
-                    Expanded(
-                      child: Text(
-                        running
-                            ? 'Mencadangkan…'
-                            : st.lastBackup == null
-                                ? 'Belum pernah dicadangkan'
-                                : 'Terakhir dicadangkan ${_when(st.lastBackup!)}'
-                                    '${st.pending > 0 ? ' · ${st.pending} perubahan menunggu' : ''}',
-                        style: TextStyle(color: muted, fontSize: 13),
-                      ),
-                    ),
-                  ]),
-                  if (st.message != null && (st.state == SyncState.error || st.state == SyncState.needsAuth)) ...[
-                    const SizedBox(height: 6),
-                    Text(st.message!, style: TextStyle(color: scheme.error, fontSize: 13)),
-                  ],
-                  if (st.state == SyncState.remoteNewer) ...[
-                    const SizedBox(height: 12),
-                    _RemoteNewerBox(time: st.remoteTime, onUseMine: _busy ? null : _overwrite),
-                  ],
-                  const SizedBox(height: 12),
-                  Row(children: [
-                    Expanded(
-                      child: FilledButton.tonal(
-                        onPressed: _busy || running ? null : () => _do(() => sync.sync(interactive: true)),
-                        child: const Text('Backup sekarang'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: _busy || running ? null : () => confirmCloudRestore(context),
-                        child: const Text('Pulihkan'),
-                      ),
-                    ),
-                  ]),
-                ],
-              ]),
-            ),
-          );
-        },
+        builder: (context, st, _) => AccountPanel(
+          available: GoogleAccount.configured,
+          email: sync.enabled ? email : null,
+          status: st,
+          onSignIn: () => signInAndConnect(context),
+          onSync: () => connectBusiness(context),
+          onSignOut: () => _signOut(context),
+        ),
       ),
     );
   }
 }
 
-class _RemoteNewerBox extends StatelessWidget {
-  const _RemoteNewerBox({required this.time, this.onUseMine});
-  final DateTime? time;
-  final VoidCallback? onUseMine;
+/// Tampilan murni dari [AccountCard], tanpa ketergantungan ke Google.
+class AccountPanel extends StatelessWidget {
+  const AccountPanel({
+    super.key,
+    required this.available,
+    required this.email,
+    required this.status,
+    required this.onSignIn,
+    required this.onSync,
+    required this.onSignOut,
+  });
+
+  final bool available;
+  final String? email;
+  final SyncStatus status;
+  final VoidCallback onSignIn, onSync, onSignOut;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: scheme.tertiaryContainer, borderRadius: BorderRadius.circular(12)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(
-          'Ada backup lebih baru dari HP lain${time == null ? '' : ' (${_when(time!)})'}. '
-          'Backup otomatis dijeda agar data tidak saling menimpa.',
-          style: TextStyle(color: scheme.onTertiaryContainer, fontSize: 13, fontWeight: FontWeight.w600),
+    final text = Theme.of(context).textTheme;
+    final muted = TextStyle(color: scheme.onSurfaceVariant);
+    final st = status;
+    final running = st.state == SyncState.running;
+    final problem = st.state == SyncState.error || st.state == SyncState.needsAuth;
+
+    final (IconData icon, Color color, String line) = switch (st.state) {
+      SyncState.running => (Icons.sync_rounded, scheme.primary, 'Menyamakan data…'),
+      SyncState.needsJoin => (Icons.link_rounded, scheme.tertiary, 'Usaha ini belum tersambung ke akun'),
+      SyncState.error || SyncState.needsAuth => (Icons.cloud_off_rounded, scheme.error, st.message ?? 'Sinkron tertunda'),
+      _ when st.pending > 0 => (Icons.cloud_upload_outlined, scheme.primary, '${st.pending} perubahan menunggu dikirim'),
+      _ => (
+          Icons.cloud_done_rounded,
+          scheme.primary,
+          st.lastSync == null ? 'Tersambung' : 'Terakhir disinkronkan ${_when(st.lastSync!)}'
         ),
-        const SizedBox(height: 8),
-        Wrap(spacing: 8, children: [
-          FilledButton(onPressed: () => confirmCloudRestore(context), child: const Text('Pulihkan data itu')),
-          TextButton(onPressed: onUseMine, child: const Text('Pakai data HP ini')),
+    };
+
+    return Card(
+      margin: EdgeInsets.zero,
+      elevation: 0,
+      shape:
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: scheme.outlineVariant)),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(Icons.cloud_sync_rounded, color: scheme.primary),
+            const SizedBox(width: 12),
+            Expanded(child: Text('Akun & sinkron', style: text.titleMedium)),
+            if (email != null) TextButton(onPressed: running ? null : onSignOut, child: const Text('Keluar')),
+          ]),
+          const SizedBox(height: 8),
+          if (!available)
+            Text('Login belum tersedia di versi aplikasi ini.', style: muted)
+          else if (email == null) ...[
+            Text(
+              'Masuk dengan akun Google yang sama di beberapa HP, maka produk, stok, dan transaksinya '
+              'disamakan otomatis. Tetap bisa jualan tanpa internet. Data disimpan di Google Drive Anda sendiri.',
+              style: muted,
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                  onPressed: onSignIn, icon: const Icon(Icons.login_rounded), label: const Text('Masuk dengan Google')),
+            ),
+          ] else ...[
+            Text(email!, style: const TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 8),
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(icon, size: 18, color: color),
+              const SizedBox(width: 8),
+              Expanded(child: Text(line, style: problem ? TextStyle(color: scheme.error) : muted)),
+            ]),
+            if (st.others.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Icon(Icons.devices_rounded, size: 18, color: scheme.onSurfaceVariant),
+                const SizedBox(width: 8),
+                Expanded(child: Text('HP lain: ${st.others.join(', ')}', style: muted)),
+              ]),
+            ],
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.tonal(
+                onPressed: running ? null : onSync,
+                child: Text(switch (st.state) {
+                  SyncState.needsJoin => 'Sambungkan usaha ini',
+                  SyncState.needsAuth => 'Setujui izin lagi',
+                  _ => 'Sinkronkan sekarang',
+                }),
+              ),
+            ),
+          ],
         ]),
-      ]),
+      ),
     );
   }
 }
 
-/// Pemberitahuan kecil di beranda bila ada backup lebih baru dari HP lain,
-/// atau izin Google Drive perlu disetujui lagi. Tidak tampil dalam keadaan normal.
+/// Pemberitahuan di beranda, hanya bila pengguna perlu melakukan sesuatu.
 class CloudSyncBanner extends StatelessWidget {
   const CloudSyncBanner({super.key, this.padding = EdgeInsets.zero});
   final EdgeInsets padding;
@@ -273,9 +325,9 @@ class CloudSyncBanner extends StatelessWidget {
     return ValueListenableBuilder<SyncStatus>(
       valueListenable: CloudSync.instance.status,
       builder: (context, st, _) {
-        if (st.state != SyncState.remoteNewer && st.state != SyncState.needsAuth) return const SizedBox.shrink();
+        final join = st.state == SyncState.needsJoin;
+        if (!join && st.state != SyncState.needsAuth) return const SizedBox.shrink();
         final scheme = Theme.of(context).colorScheme;
-        final newer = st.state == SyncState.remoteNewer;
         return Padding(
           padding: padding,
           child: Material(
@@ -283,20 +335,17 @@ class CloudSyncBanner extends StatelessWidget {
             borderRadius: BorderRadius.circular(14),
             child: InkWell(
               borderRadius: BorderRadius.circular(14),
-              onTap: newer
-                  ? () => confirmCloudRestore(context)
-                  : () => CloudSync.instance.sync(interactive: true),
+              onTap: () => connectBusiness(context),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
                 child: Row(children: [
-                  Icon(newer ? Icons.cloud_download_rounded : Icons.cloud_off_rounded,
-                      color: scheme.onTertiaryContainer),
+                  Icon(join ? Icons.link_rounded : Icons.cloud_off_rounded, color: scheme.onTertiaryContainer),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
-                      newer
-                          ? 'Ada data lebih baru di Google Drive${st.remoteTime == null ? '' : ' (${_when(st.remoteTime!)})'}. Ketuk untuk memulihkan.'
-                          : 'Backup Google Drive berhenti. Ketuk untuk menyetujui izin lagi.',
+                      join
+                          ? 'Usaha ini belum disinkronkan dengan akun Anda. Ketuk untuk menyambungkan.'
+                          : 'Sinkron berhenti. Ketuk untuk menyetujui izin Google Drive lagi.',
                       style: TextStyle(color: scheme.onTertiaryContainer, fontSize: 13, fontWeight: FontWeight.w600),
                     ),
                   ),

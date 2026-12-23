@@ -1,121 +1,105 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 
+import '../utils/number_code.dart';
 import 'google_drive.dart';
 import 'sync_engine.dart';
+import 'sync_session.dart';
 
-/// Tabel yang dibackup per modul.
-abstract final class SyncSpecs {
-  static SyncSpec pos(String business) => SyncSpec(
-        key: business,
-        tablesParentFirst: const [
-          'categories',
-          'products',
-          'staff',
-          'sales',
-          'sale_items',
-          'stock_movements',
-          'open_orders',
-        ],
-        settingsPrefKey: 'store_settings_v1_$business',
-      );
+export 'sync_engine.dart' show SyncJoin, SyncSpec, SyncSpecs;
 
-  static const laundry = SyncSpec(
-    key: 'laundry',
-    tablesParentFirst: ['services', 'customers', 'orders', 'order_items', 'payments', 'expenses'],
-    settingsPrefKey: 'laundry_settings_v1',
-  );
-}
-
-enum SyncState { off, idle, running, remoteNewer, needsAuth, error }
+enum SyncState { off, idle, running, needsJoin, needsAuth, error }
 
 class SyncStatus {
-  const SyncStatus(this.state, {this.lastBackup, this.remoteTime, this.message, this.pending = 0});
+  const SyncStatus(this.state, {this.lastSync, this.message, this.pending = 0, this.others = const []});
   final SyncState state;
-  final DateTime? lastBackup;
-
-  /// Waktu backup terbaru dari perangkat lain (bila [SyncState.remoteNewer]).
-  final DateTime? remoteTime;
+  final DateTime? lastSync;
   final String? message;
   final int pending;
+
+  /// Nama HP lain di akun yang sama.
+  final List<String> others;
 }
 
-/// Nama file: `kp_<usaha>_<waktu 13 digit>_<snap|delta>_<perangkat>.json.gz`.
-/// Urutan nama = urutan waktu, jadi daftar file cukup diurutkan.
-class _RemoteFile {
-  _RemoteFile(this.file, this.time, this.kind, this.device);
-  final DriveFile file;
-  final int time;
-  final String kind;
-  final String device;
+/// Keadaan sebelum HP ini disambungkan ke akun.
+class JoinInfo {
+  const JoinInfo({required this.remote, required this.local, required this.demo});
 
-  static _RemoteFile? parse(DriveFile f) {
-    final m = RegExp(r'^kp_([a-z]+)_(\d{13})_(snap|delta)_([a-z0-9]+)\.json\.gz$').firstMatch(f.name);
-    if (m == null) return null;
-    return _RemoteFile(f, int.parse(m.group(2)!), m.group(3)!, m.group(4)!);
-  }
+  /// Akun sudah berisi data usaha ini.
+  final bool remote;
+
+  /// HP ini sudah punya data usaha.
+  final bool local;
+
+  /// Data di HP ini adalah data contoh.
+  final bool demo;
 }
 
-class _Chain {
-  _Chain(this.snapshot, this.deltas, this.all);
-  final _RemoteFile? snapshot;
-  final List<_RemoteFile> deltas;
-  final List<_RemoteFile> all;
-  int get latest => all.isEmpty ? 0 : all.last.time;
-}
-
-/// Backup otomatis ke Google Drive.
+/// Menyamakan data semua HP yang masuk dengan akun Google yang sama.
 ///
-/// - Hanya baris yang berubah (dicatat trigger) yang dikirim sebagai "delta";
-///   sesekali dibuat "snapshot" lengkap lalu file lama dihapus.
-/// - Berjalan saat aplikasi dibuka, tiap 15 menit selama dibuka, dan saat
-///   aplikasi ditutup/ditinggal.
-/// - Saat dibuka, mengecek apakah ada backup lebih baru dari HP lain; bila ada,
-///   pengguna ditawari memulihkannya (tidak menimpa otomatis).
+/// Tidak ada server: tiap HP menaruh catatan perubahannya di folder aplikasi
+/// tersembunyi di Google Drive milik pengguna, lalu mengambil catatan HP lain
+/// dan menggabungkannya. Kasir tetap jalan tanpa internet; perubahan menyusul.
 class CloudSync with WidgetsBindingObserver {
   CloudSync._();
   static final instance = CloudSync._();
 
-  static const interval = Duration(minutes: 15);
-  static const _snapshotEvery = 30;
-  static const _bigChange = 800;
+  static const _tick = Duration(seconds: 15);
+  static const _pollTogether = Duration(seconds: 45);
+  static const _pollAlone = Duration(minutes: 5);
 
   final status = ValueNotifier<SyncStatus>(const SyncStatus(SyncState.off));
+
+  /// Naik setiap kali data dari HP lain masuk; layar memuat ulang isinya.
+  final incoming = ValueNotifier<int>(0);
 
   Database? _db;
   SyncSpec? _spec;
   SharedPreferences? _prefs;
-  VoidCallback? _onRestored;
+  String _device = '';
+  String _deviceName = '';
+  VoidCallback? _reloadApp;
   Timer? _timer;
   Future<void>? _running;
   bool _observing = false;
-
-  String _k(String name) => 'sync_${name}_${_spec!.key}';
+  bool _linked = false;
+  bool _foreground = true;
+  DateTime _lastTry = DateTime.fromMillisecondsSinceEpoch(0);
+  int _failures = 0;
 
   bool get enabled => _prefs?.getBool('cloud_backup_on') ?? false;
+  bool get _signedIn => enabled && GoogleAccount.signedIn && GoogleAccount.configured && _db != null;
+
+  /// Usaha yang sedang dibuka sudah tersambung ke akun.
+  bool get linked => _linked;
 
   /// Dipanggil setiap kali database usaha dibuka.
   Future<void> attach(Database db, SyncSpec spec, SharedPreferences prefs, {required VoidCallback onRestored}) async {
     detach();
-    await ChangeTracker.ensure(db, spec.tablesParentFirst);
+    _device = await deviceId();
+    _deviceName = await _readDeviceName();
+    await ChangeTracker.ensure(db, spec, device: _device);
     _db = db;
     _spec = spec;
     _prefs = prefs;
-    _onRestored = onRestored;
+    _reloadApp = onRestored;
     if (!_observing) {
       WidgetsBinding.instance.addObserver(this);
       _observing = true;
     }
     await GoogleAccount.load();
-    await _refreshIdle();
-    if (!_active) return;
-    _timer = Timer.periodic(interval, (_) => sync());
+    await _readLink(db);
+    await _idle();
+    _timer = Timer.periodic(_tick, (_) => _onTick());
     // Beri waktu layar pertama tampil dulu.
-    Future.delayed(const Duration(seconds: 4), () {
+    Future.delayed(const Duration(seconds: 3), () {
       if (identical(_db, db)) sync();
     });
   }
@@ -125,235 +109,244 @@ class CloudSync with WidgetsBindingObserver {
     _timer = null;
     _db = null;
     _spec = null;
+    _linked = false;
+    NumberCode.device = null;
   }
 
-  bool get _active => enabled && GoogleAccount.signedIn && GoogleAccount.configured && _db != null;
+  Future<void> _readLink(Database db) async {
+    final account = await ChangeTracker.info(db, 'acct');
+    // Database hasil salinan dari HP lain (backup Android) harus disambungkan ulang.
+    final owner = await ChangeTracker.info(db, 'owner');
+    _linked = account != null && owner == _device && (!GoogleAccount.signedIn || account == GoogleAccount.email.value);
+    NumberCode.device = _linked ? NumberCode.of(_device) : null;
+  }
+
+  static Future<void> _writeLink(DatabaseExecutor db, String device) async {
+    await ChangeTracker.setInfo(db, 'acct', GoogleAccount.email.value);
+    await ChangeTracker.setInfo(db, 'owner', device);
+  }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
-      sync(onClose: true);
-    } else if (state == AppLifecycleState.resumed) {
-      final last = _prefs?.getInt('sync_checked_${_spec?.key}') ?? 0;
-      if (DateTime.now().millisecondsSinceEpoch - last > interval.inMilliseconds) sync();
+    if (state == AppLifecycleState.resumed) {
+      _foreground = true;
+      sync();
+    } else if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      if (_foreground) sync(onlyIfPending: true);
+      _foreground = false;
     }
   }
 
-  Future<void> _refreshIdle({String? message}) async {
+  void _onTick() {
+    if (!_foreground || !_signedIn || !_linked) return;
+    final since = DateTime.now().difference(_lastTry);
+    if (_failures > 0) {
+      // Internet putus: jarak percobaan makin panjang, paling lama 5 menit.
+      if (since < _tick * min(20, 1 << _failures)) return;
+      sync();
+      return;
+    }
+    sync(onlyIfPending: since < (status.value.others.isEmpty ? _pollAlone : _pollTogether));
+  }
+
+  SyncSession _session(SyncStore store) => _makeSession(_db!, _spec!, _prefs!, store, _device, _deviceName);
+
+  static SyncSession _makeSession(
+          Database db, SyncSpec spec, SharedPreferences prefs, SyncStore store, String device, String name) =>
+      SyncSession(
+        db: db,
+        spec: spec,
+        store: store,
+        device: device,
+        deviceName: name,
+        readSettings: () => prefs.getString(spec.settingsPrefKey),
+        writeSettings: (s) => prefs.setString(spec.settingsPrefKey, s),
+      );
+
+  Future<void> _idle() async {
     final db = _db;
     if (db == null) return;
-    final pending = await ChangeTracker.pendingCount(db);
-    final last = _prefs!.getInt(_k('last_ok'));
+    final last = int.tryParse(await ChangeTracker.info(db, 'last_ok') ?? '');
     status.value = SyncStatus(
-      _active ? SyncState.idle : SyncState.off,
-      lastBackup: last == null ? null : DateTime.fromMillisecondsSinceEpoch(last),
-      pending: pending,
-      message: message,
+      !_signedIn ? SyncState.off : (_linked ? SyncState.idle : SyncState.needsJoin),
+      lastSync: last == null || !_linked ? null : DateTime.fromMillisecondsSinceEpoch(last),
+      pending: _linked ? await ChangeTracker.pendingCount(db) : 0,
+      others: _linked ? await _others(db) : const [],
     );
   }
 
-  /// Aktifkan setelah login (dari layar Backup / onboarding).
-  Future<void> enable() async {
-    await _prefs?.setBool('cloud_backup_on', true);
-    final db = _db;
-    if (db != null) {
-      _timer?.cancel();
-      _timer = Timer.periodic(interval, (_) => sync());
-    }
-    await _refreshIdle();
+  Future<List<String>> _others(Database db) async => [
+        for (final r in await db.query('sync_info', where: "k LIKE 'name:%'", orderBy: 'v'))
+          if (r['k'] != 'name:$_device') r['v'] as String,
+      ];
+
+  /// Satu putaran sinkron. Aman dipanggil kapan saja.
+  Future<void> sync({bool interactive = false, bool onlyIfPending = false}) {
+    if (!_signedIn) return Future.value();
+    return _running ??=
+        _sync(interactive: interactive, onlyIfPending: onlyIfPending).whenComplete(() => _running = null);
   }
 
-  Future<void> disable() async {
-    _timer?.cancel();
-    await _prefs?.setBool('cloud_backup_on', false);
-    await _refreshIdle();
-  }
-
-  /// Cek backup terbaru lalu kirim perubahan lokal. Aman dipanggil berkali-kali.
-  Future<void> sync({bool onClose = false, bool interactive = false, bool overwriteRemote = false}) {
-    if (!_active) return Future.value();
-    return _running ??= _sync(onClose: onClose, interactive: interactive, overwriteRemote: overwriteRemote)
-        .whenComplete(() => _running = null);
-  }
-
-  Future<void> _sync({required bool onClose, required bool interactive, required bool overwriteRemote}) async {
+  Future<void> _sync({required bool interactive, required bool onlyIfPending}) async {
     final db = _db!;
-    final spec = _spec!;
-    final prefs = _prefs!;
-    final settings = prefs.getString(spec.settingsPrefKey);
-    final pending = await ChangeTracker.pendingCount(db);
-    final settingsChanged = settings != null && settings.hashCode != prefs.getInt(_k('settings_hash'));
-    // Saat ditutup & tidak ada perubahan: tidak perlu internet sama sekali.
-    if (onClose && pending == 0 && !settingsChanged) return;
-
-    final prev = status.value;
-    status.value = SyncStatus(SyncState.running, lastBackup: prev.lastBackup, pending: pending);
-    DriveClient? drive;
     try {
-      final headers = await GoogleAccount.headers(interactive: interactive);
-      if (headers == null) {
-        status.value = SyncStatus(SyncState.needsAuth,
-            lastBackup: prev.lastBackup, pending: pending, message: 'Izin Google Drive perlu disetujui lagi.');
+      if (!_linked) {
+        // Akun masih kosong & HP ini berisi data asli: langsung sambungkan.
+        // Selain itu pengguna memilih dulu lewat layar Akun.
+        final info = await joinInfo(interactive: interactive);
+        if (identical(db, _db) && !info.remote && !info.demo) await _join(SyncJoin.merge);
+        if (identical(db, _db)) await _idle();
         return;
       }
-      drive = DriveClient(headers);
-      final chain = await _chain(drive, spec.key);
-      await prefs.setInt(_k('checked'), DateTime.now().millisecondsSinceEpoch);
-      final known = prefs.getInt(_k('known')) ?? 0;
-      final me = deviceId(prefs);
-      final foreign = chain.all.where((f) => f.time > known && f.device != me).toList();
-      if (foreign.isNotEmpty && !overwriteRemote) {
-        status.value = SyncStatus(SyncState.remoteNewer,
-            lastBackup: prev.lastBackup,
-            pending: pending,
-            remoteTime: DateTime.fromMillisecondsSinceEpoch(foreign.last.time));
-        return;
-      }
-
-      final engine = SyncEngine(db, spec);
-      final snapshot = overwriteRemote ||
-          chain.snapshot == null ||
-          chain.deltas.length >= _snapshotEvery ||
-          pending >= _bigChange ||
-          (prefs.getBool(_k('need_snap')) ?? false);
-      if (!snapshot && pending == 0 && !settingsChanged) {
-        await _done(chain.latest > known ? chain.latest : known);
-        return;
-      }
-      final now = max(DateTime.now().millisecondsSinceEpoch, chain.latest + 1);
-      final SyncPayload payload;
-      int maxSeq;
-      if (snapshot) {
-        final r = await db.rawQuery('SELECT COALESCE(MAX(seq), 0) AS m FROM change_log');
-        maxSeq = (r.first['m'] as num).toInt();
-        payload = SyncPayload(
-            kind: 'snap', business: spec.key, device: me, createdAt: DateTime.now(),
-            tables: await engine.readAll(), settings: settings);
-      } else {
-        final (up, del, seq) = await engine.readChanges();
-        maxSeq = seq;
-        payload = SyncPayload(
-            kind: 'delta', business: spec.key, device: me, createdAt: DateTime.now(),
-            tables: up, deletes: del, settings: settingsChanged ? settings : null);
-      }
-      final name = 'kp_${spec.key}_${now.toString().padLeft(13, '0')}_${payload.kind}_$me.json.gz';
-      await drive.upload(name, payload.encode());
-      if (maxSeq > 0) await engine.clearChanges(maxSeq);
-      if (settings != null) await prefs.setInt(_k('settings_hash'), settings.hashCode);
-      await prefs.remove(_k('need_snap'));
-      if (snapshot) {
-        // Snapshot baru sudah memuat semuanya: file lama tidak diperlukan lagi.
-        for (final f in chain.all) {
-          try {
-            await drive.delete(f.file.id);
-          } catch (e) {
-            debugPrint('CloudSync: gagal hapus ${f.file.name}: $e');
-          }
-        }
-      }
-      await _done(now);
-    } on DriveException catch (e) {
-      status.value = SyncStatus(e.unauthorized ? SyncState.needsAuth : SyncState.error,
-          lastBackup: prev.lastBackup, pending: pending, message: e.unauthorized ? 'Izin Google Drive perlu disetujui lagi.' : 'Backup gagal (${e.status}). Dicoba lagi nanti.');
+      if (onlyIfPending && await ChangeTracker.pendingCount(db) == 0 && !await _settingsDirty(db)) return;
+      _lastTry = DateTime.now();
+      final prev = status.value;
+      status.value =
+          SyncStatus(SyncState.running, lastSync: prev.lastSync, pending: prev.pending, others: prev.others);
+      final r = await _withDrive(interactive, (d) => _session(d).run());
+      if (!identical(db, _db)) return;
+      _failures = 0;
+      await ChangeTracker.setInfo(db, 'last_ok', '${DateTime.now().millisecondsSinceEpoch}');
+      if (r.received) incoming.value++;
+      await _idle();
     } catch (e) {
-      debugPrint('CloudSync: $e');
-      status.value = SyncStatus(SyncState.error,
-          lastBackup: prev.lastBackup, pending: pending, message: 'Backup tertunda — periksa internet. Dicoba lagi nanti.');
-    } finally {
-      drive?.close();
+      debugPrint('Sinkron: $e');
+      _failures = min(_failures + 1, 5);
+      if (!identical(db, _db)) return;
+      final prev = status.value;
+      status.value = SyncStatus(
+        e is DriveException && e.unauthorized ? SyncState.needsAuth : SyncState.error,
+        lastSync: prev.lastSync,
+        pending: _linked ? await ChangeTracker.pendingCount(db) : 0,
+        others: prev.others,
+        message: switch (e) {
+          DriveException(unauthorized: true) => 'Izin Google Drive perlu disetujui lagi.',
+          DriveException(full: true) => 'Google Drive Anda penuh. Kosongkan sebagian agar sinkron berjalan lagi.',
+          StateError(:final message) => message,
+          _ => 'Belum tersambung. Data aman di HP ini dan dikirim begitu ada internet.',
+        },
+      );
     }
   }
 
-  Future<void> _done(int known) async {
-    final prefs = _prefs!;
-    await prefs.setInt(_k('known'), known);
-    await prefs.setInt(_k('last_ok'), DateTime.now().millisecondsSinceEpoch);
-    await _refreshIdle();
+  Future<bool> _settingsDirty(Database db) async {
+    final now = SyncSession.sharedSettings(_prefs!.getString(_spec!.settingsPrefKey));
+    return now != null && now != await ChangeTracker.info(db, 'set:last');
   }
 
-  /// Memulihkan backup terbaru dari Google Drive ke database yang sedang dibuka,
-  /// lalu memuat ulang aplikasi.
-  Future<void> restoreLatest() async {
-    final db = _db;
-    final spec = _spec;
-    if (db == null || spec == null) return;
-    await _running;
-    final known = await restoreInto(db, spec, _prefs!, interactive: true);
-    await _prefs!.setInt(_k('known'), known);
-    await _prefs!.setInt(_k('last_ok'), DateTime.now().millisecondsSinceEpoch);
-    _onRestored?.call();
-  }
-
-  /// Menggantikan backup di Drive dengan data HP ini (snapshot baru).
-  Future<void> overwriteRemote() => sync(interactive: true, overwriteRemote: true);
-
-  // ---------------------------------------------------------------------------
-  // Fungsi statis (juga dipakai onboarding sebelum aplikasi utama dimuat).
-
-  static String deviceId(SharedPreferences prefs) {
-    var id = prefs.getString('sync_device_id');
-    if (id == null) {
-      final r = Random.secure();
-      id = List.generate(8, (_) => 'abcdefghijkmnpqrstuvwxyz23456789'[r.nextInt(32)]).join();
-      prefs.setString('sync_device_id', id);
-    }
-    return id;
-  }
-
-  static Future<_Chain> _chain(DriveClient drive, String business) async {
-    final files = (await drive.list('kp_${business}_')).map(_RemoteFile.parse).whereType<_RemoteFile>().toList()
-      ..sort((a, b) => a.time.compareTo(b.time));
-    final snapIndex = files.lastIndexWhere((f) => f.kind == 'snap');
-    final snap = snapIndex < 0 ? null : files[snapIndex];
-    final deltas = snapIndex < 0 ? <_RemoteFile>[] : files.sublist(snapIndex + 1).where((f) => f.kind == 'delta').toList();
-    return _Chain(snap, deltas, files);
-  }
-
-  /// Jenis usaha yang punya backup di akun ini, beserta waktu backup terakhir.
-  static Future<Map<String, DateTime>> remoteBusinesses() async {
-    final headers = await GoogleAccount.headers(interactive: true);
-    if (headers == null) throw DriveException(401, 'no auth');
-    final drive = DriveClient(headers);
-    try {
-      final out = <String, DateTime>{};
-      for (final f in await drive.list('kp_')) {
-        final r = _RemoteFile.parse(f);
-        if (r == null) continue;
-        final biz = f.name.split('_')[1];
-        final t = DateTime.fromMillisecondsSinceEpoch(r.time);
-        if (out[biz] == null || out[biz]!.isBefore(t)) out[biz] = t;
-      }
-      return out;
-    } finally {
-      drive.close();
-    }
-  }
-
-  /// Unduh snapshot terbaru + delta sesudahnya lalu terapkan ke [db].
-  /// Mengembalikan waktu file terbaru yang diterapkan.
-  static Future<int> restoreInto(Database db, SyncSpec spec, SharedPreferences prefs,
-      {bool interactive = false}) async {
-    await ChangeTracker.ensure(db, spec.tablesParentFirst);
+  static Future<T> _withDrive<T>(bool interactive, Future<T> Function(DriveClient d) task) async {
     final headers = await GoogleAccount.headers(interactive: interactive);
     if (headers == null) throw DriveException(401, 'no auth');
     final drive = DriveClient(headers);
     try {
-      final chain = await _chain(drive, spec.key);
-      final snapFile = chain.snapshot;
-      if (snapFile == null) throw StateError('Belum ada backup untuk usaha ini di Google Drive.');
-      final snap = SyncPayload.decode(await drive.download(snapFile.file.id));
-      final deltas = [for (final d in chain.deltas) SyncPayload.decode(await drive.download(d.file.id))];
-      await SyncEngine(db, spec).restore(snap, deltas);
-      final settings = [snap, ...deltas].map((p) => p.settings).whereType<String>().lastOrNull;
-      if (settings != null) {
-        await prefs.setString(spec.settingsPrefKey, settings);
-        await prefs.setInt('sync_settings_hash_${spec.key}', settings.hashCode);
-      }
-      final latest = chain.latest;
-      await prefs.setInt('sync_known_${spec.key}', latest);
-      return latest;
+      return await task(drive);
     } finally {
       drive.close();
+    }
+  }
+
+  // ------------------------------------------------------------- akun
+
+  Future<void> enable() async {
+    final prefs = _prefs;
+    if (prefs == null) return;
+    await prefs.setBool('cloud_backup_on', true);
+    if (_db != null) await _readLink(_db!);
+    await _idle();
+  }
+
+  Future<void> disable() async {
+    await _running;
+    await _prefs?.setBool('cloud_backup_on', false);
+    await _idle();
+  }
+
+  Future<JoinInfo> joinInfo({bool interactive = false}) async {
+    final db = _db!, spec = _spec!;
+    final remote = await _withDrive(interactive, (d) => _session(d).hasRemoteData());
+    var local = false;
+    for (final t in spec.contentTables) {
+      local = local || (await db.query(t, columns: ['id'], limit: 1)).isNotEmpty;
+    }
+    return JoinInfo(remote: remote, local: local, demo: _prefs!.getBool(spec.demoPrefKey) ?? false);
+  }
+
+  /// Menyambungkan HP ini, lalu memuat ulang aplikasi.
+  Future<void> join(SyncJoin mode, {bool clearDemo = false}) async {
+    await _running;
+    final task = _join(mode, clearDemo: clearDemo, interactive: true);
+    _running = task;
+    try {
+      await task;
+    } finally {
+      _running = null;
+    }
+    _reloadApp?.call();
+  }
+
+  Future<void> _join(SyncJoin mode, {bool clearDemo = false, bool interactive = false}) async {
+    final db = _db!, spec = _spec!, prefs = _prefs!;
+    await _withDrive(interactive, (d) async {
+      if (clearDemo) {
+        await db.transaction((txn) async {
+          for (final t in spec.tables.reversed) {
+            if (t.name != 'services') await txn.delete(t.name);
+          }
+        });
+        await prefs.setBool(spec.demoPrefKey, false);
+      }
+      await _session(d).join(mode);
+    });
+    await _writeLink(db, _device);
+    await ChangeTracker.setInfo(db, 'last_ok', '${DateTime.now().millisecondsSinceEpoch}');
+    if (mode == SyncJoin.replace) await prefs.setBool(spec.demoPrefKey, false);
+    await _readLink(db);
+  }
+
+  /// Jenis usaha yang punya data di akun ini, beserta waktu terakhirnya.
+  static Future<Map<String, DateTime>> remoteBusinesses() => _withDrive(true, (d) async {
+        final out = <String, DateTime>{};
+        for (final f in (await d.list('ks2_')).map(SyncFile.parse).whereType<SyncFile>()) {
+          final t = DateTime.fromMillisecondsSinceEpoch(f.time);
+          if (out[f.business] == null || out[f.business]!.isBefore(t)) out[f.business] = t;
+        }
+        return out;
+      });
+
+  /// Mengisi [db] dari akun sebelum aplikasi utama dimuat (onboarding).
+  static Future<void> joinInto(Database db, SyncSpec spec, SharedPreferences prefs) async {
+    final device = await deviceId();
+    await ChangeTracker.ensure(db, spec, device: device);
+    final name = await _readDeviceName();
+    await _withDrive(true, (d) => _makeSession(db, spec, prefs, d, device, name).join(SyncJoin.replace));
+    await _writeLink(db, device);
+    await ChangeTracker.setInfo(db, 'last_ok', '${DateTime.now().millisecondsSinceEpoch}');
+  }
+
+  // --------------------------------------------------------- identitas HP
+
+  static String? _id;
+
+  /// Disimpan sebagai file yang dikecualikan dari backup Android, supaya dua
+  /// HP tidak pernah memakai identitas yang sama.
+  static Future<String> deviceId() async {
+    if (_id != null) return _id!;
+    final file = File('${(await getApplicationSupportDirectory()).path}/sync_device');
+    if (await file.exists()) {
+      final saved = (await file.readAsString()).trim();
+      if (RegExp(r'^[a-z0-9]{8}$').hasMatch(saved)) return _id = saved;
+    }
+    final r = Random.secure();
+    final id = List.generate(8, (_) => 'abcdefghijkmnpqrstuvwxyz23456789'[r.nextInt(32)]).join();
+    await file.writeAsString(id, flush: true);
+    return _id = id;
+  }
+
+  static Future<String> _readDeviceName() async {
+    try {
+      return await const MethodChannel('kasirpro/share').invokeMethod<String>('deviceName') ?? 'HP Android';
+    } catch (_) {
+      return 'HP Android';
     }
   }
 }

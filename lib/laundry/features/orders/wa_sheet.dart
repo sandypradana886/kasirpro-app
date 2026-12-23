@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../../core/brand/brand.dart';
+import '../../../core/receipt/receipt_share.dart';
 import '../../core/theme/app_palette.dart';
 import '../../core/theme/tokens.dart';
 import '../../core/utils/launcher.dart';
@@ -59,7 +61,32 @@ class _WaSheetState extends State<_WaSheet> {
   late WaMessageKind _kind = widget.initial;
   late final _text = TextEditingController(text: _build(_kind));
 
-  String _build(WaMessageKind k) => WaMessages.build(k, widget.order, widget.store);
+  /// Kirim nota sebagai gambar; teksnya cukup keterangan singkat.
+  bool _image = true;
+  bool _sending = false;
+
+  bool get _asImage => _image && _kind == WaMessageKind.nota;
+
+  String _build(WaMessageKind k) => k == WaMessageKind.nota && _image
+      ? WaMessages.notaCaption(widget.order, widget.store)
+      : WaMessages.build(k, widget.order, widget.store);
+
+  Future<void> _send() async {
+    final o = widget.order;
+    var ok = false;
+    setState(() => _sending = true);
+    try {
+      ok = _asImage
+          ? await ReceiptShare.whatsApp(context, NotaBuilder.doc(o, widget.store), BrandConfig.laundry.primary,
+              phone: o.customerPhone, caption: _text.text)
+          : await openWhatsApp(context, o.customerPhone, _text.text);
+    } catch (_) {
+      if (mounted) showSnack(context, 'Gambar nota gagal dibuat. Matikan "Sertakan gambar nota", lalu coba lagi.', error: true);
+    }
+    if (!mounted) return;
+    setState(() => _sending = false);
+    if (ok) Navigator.pop(context);
+  }
 
   @override
   void dispose() {
@@ -110,6 +137,16 @@ class _WaSheetState extends State<_WaSheet> {
                 ],
               ),
             ),
+            if (_kind == WaMessageKind.nota)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Sertakan gambar nota'),
+                value: _image,
+                onChanged: (v) => setState(() {
+                  _image = v;
+                  _text.text = _build(_kind);
+                }),
+              ),
             const SizedBox(height: Space.m),
             TextField(
               controller: _text,
@@ -124,12 +161,7 @@ class _WaSheetState extends State<_WaSheet> {
                 backgroundColor: const Color(0xFF128C7E),
                 minimumSize: const Size(0, TouchSize.hero),
               ),
-              onPressed: hasPhone
-                  ? () async {
-                      final ok = await openWhatsApp(context, o.customerPhone, _text.text);
-                      if (ok && context.mounted) Navigator.pop(context);
-                    }
-                  : null,
+              onPressed: hasPhone && !_sending ? _send : null,
               icon: const Icon(Icons.chat_rounded),
               label: const Text('Buka WhatsApp'),
             ),
@@ -161,6 +193,11 @@ class _WaSheetState extends State<_WaSheet> {
   }
 }
 
-/// Bagikan nota teks (mis. ke aplikasi printer thermal Bluetooth).
-Future<void> shareNota(LaundryOrder o, StoreSettings store) =>
-    Share.share(NotaBuilder.build(o, store), subject: 'Nota ${o.number}');
+/// Bagikan gambar nota ke aplikasi apa pun.
+Future<void> shareNota(BuildContext context, LaundryOrder o, StoreSettings store) async {
+  try {
+    await ReceiptShare.image(NotaBuilder.doc(o, store), BrandConfig.laundry.primary);
+  } catch (_) {
+    if (context.mounted) showSnack(context, 'Gambar nota gagal dibuat. Coba lagi.', error: true);
+  }
+}

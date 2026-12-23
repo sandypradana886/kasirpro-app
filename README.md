@@ -21,6 +21,7 @@ warna, istilah, fitur, dan data contoh menyesuaikan. Data tiap jenis usaha disim
 lib/
   core/business/business.dart   # profil jenis usaha: warna, istilah, satuan, fitur
   core/ads/ads.dart             # ID iklan, persetujuan UMP, AdBanner, AdNativeCard
+  core/receipt/                 # satu isi struk → cetak ESC/POS, gambar WhatsApp, teks
   app/boot.dart                 # splash → pilih usaha → aplikasi / modul Laundry
   app/business_switch.dart      # simpan & ganti jenis usaha
   features/onboarding/          # layar pilih jenis usaha
@@ -29,9 +30,26 @@ lib/
 store/                          # ikon 512, feature graphic, listing, kebijakan privasi
 ```
 
-Iklan hanya **native** berlabel "Iklan", di tempat yang tidak mengganggu: paling bawah Beranda, paling
+Aturan iklan ada di `core/ads/ad_rules.dart`. Iklan pembuka hanya di splash (maks. 1x per 4 jam, bukan untuk
+pengguna baru), video berhadiah memberi bebas iklan 24 jam, dan pinjol dibatasi lewat `store/ADMOB-BLOKIR-PINJOL.md`.
+
+Iklan **native** berlabel "Iklan" ada di tempat yang tidak mengganggu: paling bawah Beranda, paling
 bawah Laporan, dan satu di sela Riwayat transaksi. Tidak ada iklan di Kasir, keranjang, pembayaran,
 maupun form. Mode debug selalu memakai iklan uji.
+
+## Struk
+
+`ReceiptBuilder.doc` (penjualan) dan `NotaBuilder.doc` (laundry) menghasilkan satu `ReceiptDoc`. Cetak, gambar,
+pratinjau, dan teks semuanya memakai isi itu. Untuk meninjau desainnya tanpa HP, jalankan
+`flutter test test_screens/receipt_shots_test.dart`; hasilnya ada di `test_screens/out/struk_*`.
+
+Gambar dikirim ke nomor pelanggan lewat extra Android `jid`, yang tidak didokumentasikan WhatsApp
+(`ReceiptShare.kt`). Bila suatu saat berhenti bekerja, WhatsApp menampilkan daftar kontak. Opsi teks memakai wa.me resmi.
+
+## Akun & sinkron antar-HP
+Login Google; tiap HP menukar catatan perubahan lewat folder tersembunyi di Google Drive pengguna (tanpa server).
+Kode di `lib/core/sync/`, cara kerja, batasan, dan cara mengaktifkannya di `store/GOOGLE-DRIVE-SETUP.md`.
+Menambah tabel atau kolom rujukan? Daftarkan di `SyncSpecs` (`sync_engine.dart`).
 
 ## Menjalankan & tes
 

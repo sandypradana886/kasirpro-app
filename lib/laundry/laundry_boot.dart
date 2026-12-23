@@ -5,13 +5,15 @@ import 'package:intl/intl.dart' hide TextDirection;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../app/business_switch.dart';
+import '../core/ads/ads.dart';
+import '../core/brand/brand.dart';
+import '../core/brand/splash_screen.dart';
 import '../core/sync/cloud_sync.dart';
 import 'app/app.dart';
 import 'app/providers.dart';
 import 'data/db/app_database.dart';
 import 'data/db/demo_seeder.dart';
 import 'data/repositories/settings_repository.dart';
-import 'features/splash/splash_screen.dart';
 
 class _Ready {
   const _Ready(this.prefs, this.database);
@@ -45,7 +47,9 @@ class _LaundryBootState extends State<LaundryBoot> {
   Future<void> _start() async {
     try {
       final results = await Future.wait([_init(), Future<void>.delayed(const Duration(milliseconds: 1400))]);
-      if (mounted) setState(() => _ready = results.first as _Ready);
+      final ready = results.first as _Ready;
+      await AppOpenAds.showIfReady(ready.prefs);
+      if (mounted) setState(() => _ready = ready);
     } catch (e) {
       if (mounted) setState(() => _error = e);
     }
@@ -75,7 +79,10 @@ class _LaundryBootState extends State<LaundryBoot> {
               child: Directionality(
                 textDirection: TextDirection.ltr,
                 child: _error == null
-                    ? BrandSplash(slow: _slow)
+                    ? DefaultTextStyle(
+                        style: const TextStyle(fontFamily: 'Poppins', decoration: TextDecoration.none),
+                        child: BrandSplash(brand: BrandConfig.laundry, message: _slow ? 'Menyiapkan data…' : null),
+                      )
                     : ColoredBox(
                         color: const Color(0xFF1D4ED8),
                         child: Center(

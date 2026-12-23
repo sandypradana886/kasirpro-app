@@ -19,6 +19,8 @@ import 'payment_sheet.dart';
 import 'wa_sheet.dart';
 import '../../../core/print/printer_settings_screen.dart';
 import '../../../core/print/thermal_printer.dart';
+import '../../../core/brand/brand.dart';
+import '../../../core/receipt/receipt_card.dart';
 import '../../data/models/store_settings.dart';
 
 /// Cetak nota ke printer thermal Bluetooth (pengaturan printer dibuka bila belum ada).
@@ -29,7 +31,7 @@ Future<void> printNota(BuildContext context, LaundryOrder o, StoreSettings store
     return;
   }
   try {
-    await ThermalPrinter.printText((w) => NotaBuilder.withWidth(w, () => NotaBuilder.build(o, store)));
+    await ThermalPrinter.printReceipt(NotaBuilder.doc(o, store));
     if (context.mounted) showSnack(context, 'Nota dicetak');
   } catch (e) {
     if (context.mounted) showSnack(context, '$e', error: true);
@@ -83,9 +85,9 @@ class _Detail extends ConsumerWidget {
         case _Menu.print:
           await printNota(context, o, store);
         case _Menu.share:
-          await shareNota(o, store);
+          await shareNota(context, o, store);
         case _Menu.preview:
-          await _showNotaPreview(context, NotaBuilder.build(o, store));
+          await showReceiptSheet(context, NotaBuilder.doc(o, store), BrandConfig.laundry.primary);
         case _Menu.due:
           final picked = await pickDateTime(context, o.dueAt);
           if (picked != null) await run(() => repo.updateDetails(o.id, dueAt: picked), done: 'Estimasi selesai diubah');
@@ -474,26 +476,6 @@ class _Banner extends StatelessWidget {
         ]),
       );
 }
-
-Future<void> _showNotaPreview(BuildContext context, String text) => showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      useRootNavigator: true,
-      builder: (ctx) => SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.xl),
-        child: Container(
-          padding: const EdgeInsets.all(Space.l),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(Radii.md),
-            border: Border.all(color: ctx.palette.line),
-          ),
-          child: Text(text,
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 12.5, height: 1.35, color: Colors.black)),
-        ),
-      ),
-    );
 
 /// Pilih tanggal lalu jam.
 Future<DateTime?> pickDateTime(BuildContext context, DateTime initial) async {

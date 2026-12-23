@@ -520,7 +520,7 @@ class _DemoBanner extends ConsumerWidget {
           Icon(Icons.science_outlined, color: context.palette.info),
           const SizedBox(width: Space.m),
           const Expanded(
-            child: Text('Ini data contoh. Hapus lewat Lainnya → Backup & data saat siap dipakai.',
+            child: Text('Ini data contoh. Hapus lewat Lainnya → Akun & data saat siap dipakai.',
                 style: TextStyle(fontSize: 13)),
           ),
           IconButton(

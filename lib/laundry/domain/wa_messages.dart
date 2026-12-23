@@ -29,7 +29,7 @@ abstract final class WaMessages {
       case WaMessageKind.nota:
         return '$hello 👋\n'
             'Terima kasih sudah mempercayakan cucian ke *$store*.\n\n'
-            '```\n${NotaBuilder.build(o, s)}\n```\n\n'
+            '${NotaBuilder.doc(o, s).whatsApp()}\n\n'
             'Estimasi selesai: *${dateLong(o.dueAt)}, ${timeText(o.dueAt)}*\n'
             'Kami kabari lagi begitu cucian siap diambil 🙏';
       case WaMessageKind.ready:
@@ -59,6 +59,14 @@ abstract final class WaMessages {
             'Semoga puas dengan hasilnya. Ditunggu cucian berikutnya ya Kak 😊';
     }
   }
+
+  /// Keterangan singkat untuk gambar nota (rinciannya sudah ada di gambar).
+  static String notaCaption(LaundryOrder o, StoreSettings s) => '${_greet(o.customerName)} 👋\n'
+      'Terima kasih sudah mempercayakan cucian ke *${s.storeName}*.\n\n'
+      'Nota: *${o.number}*\n'
+      'Total: *${rupiah(o.total)}*${o.remaining > 0 ? '\nSisa pembayaran: *${rupiah(o.remaining)}*' : ' (LUNAS)'}\n'
+      'Estimasi selesai: *${dateLong(o.dueAt)}, ${timeText(o.dueAt)}*\n\n'
+      'Kami kabari lagi begitu cucian siap diambil 🙏';
 
   static String _items(LaundryOrder o) =>
       o.items.map((i) => '• ${i.serviceName} ${qtyText(i.qty)} ${i.unit.label}').join('\n');

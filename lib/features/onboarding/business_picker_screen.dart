@@ -148,8 +148,8 @@ class _BusinessPickerScreenState extends State<BusinessPickerScreen> {
               if (!_switching && GoogleAccount.configured)
                 TextButton.icon(
                   onPressed: _busy ? null : () => CloudRestoreFlow.run(context),
-                  icon: const Icon(Icons.cloud_download_outlined, size: 20),
-                  label: const Text('Sudah pernah pakai? Pulihkan dari Google Drive'),
+                  icon: const Icon(Icons.login_rounded, size: 20),
+                  label: const Text('Sudah punya akun? Masuk dengan Google'),
                 ),
             ],
           ),

@@ -26,6 +26,7 @@ class StoreSettings {
     this.taxPercent = 0,
     this.themePref = ThemePref.system,
     this.currencyCode = 'IDR',
+    this.logo = '',
   });
 
   final String storeName;
@@ -47,6 +48,9 @@ class StoreSettings {
   final double taxPercent;
   final ThemePref themePref;
 
+  /// Logo struk: PNG kecil dalam base64. Kosong = tidak ada.
+  final String logo;
+
   /// Saat ini hanya IDR yang didukung.
   final String currencyCode;
 
@@ -61,6 +65,7 @@ class StoreSettings {
     double? servicePercent,
     double? taxPercent,
     ThemePref? themePref,
+    String? logo,
   }) =>
       StoreSettings(
         storeName: storeName ?? this.storeName,
@@ -74,6 +79,7 @@ class StoreSettings {
         taxPercent: taxPercent ?? this.taxPercent,
         themePref: themePref ?? this.themePref,
         currencyCode: currencyCode,
+        logo: logo ?? this.logo,
       );
 
   Map<String, Object?> toJson() => {
@@ -88,6 +94,7 @@ class StoreSettings {
         'taxPercent': taxPercent,
         'themePref': themePref.name,
         'currencyCode': currencyCode,
+        'logo': logo,
       };
 
   factory StoreSettings.fromJson(Map<String, Object?> j) {
@@ -106,6 +113,7 @@ class StoreSettings {
         (t) => t.name == j['themePref'],
         orElse: () => ThemePref.system,
       ),
+      logo: (j['logo'] as String?) ?? '',
     );
   }
 }

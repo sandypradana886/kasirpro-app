@@ -1,14 +1,28 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'brand.dart';
 import 'brand_mark.dart';
 
-/// Splash animasi KasirPro. Warna latar sama dengan splash native Android,
-/// sehingga perpindahan dari splash sistem ke splash ini tidak berkedip.
+/// Ukuran kotak logo. Sama dengan `drawable/splash_mark.xml` di Android, jadi
+/// splash sistem menyambung ke splash ini tanpa melompat.
+const double kSplashMarkSize = 120;
+
+/// Splash KasirPro (±1,3 detik): mulai dari logo utuh, koin terlempar selagi struk
+/// baru tercetak, huruf K digoreskan, koin mendarat, lalu nama muncul. Mengetuk layar melempar koinnya lagi.
+///
+/// Dipakai semua jenis usaha. Bila splash digambar ulang di tengah jalan
+/// (warna usaha baru diketahui, pindah ke modul Laundry), animasinya berlanjut,
+/// tidak mengulang dari awal.
 class BrandSplash extends StatefulWidget {
-  const BrandSplash({super.key, required this.brand, this.errorMessage, this.onRetry});
+  const BrandSplash({super.key, required this.brand, this.message, this.errorMessage, this.onRetry});
 
   final BrandConfig brand;
+
+  /// Keterangan kecil bila penyiapan data lama.
+  final String? message;
   final String? errorMessage;
   final VoidCallback? onRetry;
 
@@ -16,165 +30,212 @@ class BrandSplash extends StatefulWidget {
   State<BrandSplash> createState() => _BrandSplashState();
 }
 
-class _BrandSplashState extends State<BrandSplash> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))
-    ..forward();
+class _BrandSplashState extends State<BrandSplash> with TickerProviderStateMixin {
+  static const _length = Duration(milliseconds: 1300);
+  static final _clock = Stopwatch();
+  static int _alive = 0;
 
-  late final Animation<double> _mark =
-      CurvedAnimation(parent: _c, curve: const Interval(0, 0.6, curve: Curves.elasticOut));
-  late final Animation<double> _coin =
-      CurvedAnimation(parent: _c, curve: const Interval(0.35, 0.75, curve: Curves.easeOutBack));
-  late final Animation<double> _text =
-      CurvedAnimation(parent: _c, curve: const Interval(0.4, 1, curve: Curves.easeOutCubic));
+  late final _intro = AnimationController(vsync: this, duration: _length);
+  late final _toss = AnimationController(vsync: this, duration: const Duration(milliseconds: 650));
+
+  late final _letter = CurvedAnimation(parent: _intro, curve: const Interval(0.42, 0.66, curve: Curves.easeInOut));
+  late final _flight = CurvedAnimation(parent: _intro, curve: const Interval(0.06, 0.8));
+  late final _text = CurvedAnimation(parent: _intro, curve: const Interval(0.6, 1, curve: Curves.easeOutCubic));
+
+  bool _started = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_alive++ == 0) {
+      _clock
+        ..reset()
+        ..start();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+      _intro.value = 1;
+    } else {
+      _intro.forward(from: (_clock.elapsedMilliseconds / _length.inMilliseconds).clamp(0.0, 1.0));
+    }
+  }
 
   @override
   void dispose() {
-    _c.dispose();
+    _alive--;
+    _letter.dispose();
+    _flight.dispose();
+    _text.dispose();
+    _intro.dispose();
+    _toss.dispose();
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final b = widget.brand;
-    final size = MediaQuery.sizeOf(context);
-    final markSize = (size.shortestSide * 0.3).clamp(96.0, 150.0);
+  void _tap() {
+    if (_flight.value < 1 || _toss.isAnimating) return;
+    HapticFeedback.lightImpact();
+    if (!(MediaQuery.maybeDisableAnimationsOf(context) ?? false)) _toss.forward(from: 0);
+  }
 
-    return ColoredBox(
-      color: b.primary,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: RadialGradient(
-            center: const Alignment(0, -0.2),
-            radius: 1.1,
-            colors: [b.primary, b.primaryDark],
+  /// Splash Android berada di tengah seluruh layar, sedangkan tampilan ini bisa
+  /// lebih pendek setinggi bilah navigasi. Samakan supaya logonya tidak bergeser.
+  static double _systemCenter(BuildContext context, double height) {
+    final view = View.maybeOf(context);
+    if (view == null) return height / 2;
+    final hidden = view.display.size.height / view.devicePixelRatio - height;
+    return (hidden > 0 && hidden <= 64 ? height + hidden : height) / 2;
+  }
+
+  /// Kertas maju per baris seperti printer struk: lima sentakan pendek.
+  double get _paper {
+    const lines = 5;
+    final t = ((_intro.value - 0.06) / 0.4).clamp(0.0, 1.0) * lines;
+    final line = t.floor();
+    return line >= lines ? 1 : (line + Curves.easeOutCubic.transform(math.min(1, (t - line) * 1.5))) / lines;
+  }
+
+  MarkStage get _stage => MarkStage(
+        paper: _paper,
+        letter: _letter.value,
+        coinTurn: (_flight.value + Curves.easeOut.transform(_toss.value)) * 2,
+        coinLift: 13 * (math.sin(math.pi * _flight.value) + math.sin(math.pi * _toss.value)),
+      );
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<Color?>(
+        tween: ColorTween(end: widget.brand.primary),
+        duration: const Duration(milliseconds: 300),
+        builder: (context, primary, _) => TweenAnimationBuilder<Color?>(
+          tween: ColorTween(end: widget.brand.primaryDark),
+          duration: const Duration(milliseconds: 300),
+          builder: (context, dark, _) => GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _tap,
+            child: AnimatedBuilder(
+              animation: Listenable.merge([_intro, _toss]),
+              builder: (context, _) => _frame(context, primary!, dark!),
+            ),
           ),
         ),
-        child: SafeArea(
-          child: Stack(
-            children: [
-              Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    AnimatedBuilder(
-                      animation: _c,
-                      builder: (_, __) => Transform.scale(
-                        scale: 0.6 + 0.4 * _mark.value,
-                        child: Opacity(
-                          opacity: _mark.value.clamp(0.0, 1.0),
-                          child: Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              BrandMark(
-                                size: markSize,
-                                color: b.primary,
-                                tileColor: Color.alphaBlend(Colors.white.withValues(alpha: 0.14), b.primary),
-                              ),
-                              // Kilau koin kecil saat muncul
-                              Positioned(
-                                right: markSize * 0.135,
-                                top: markSize * 0.095,
-                                child: Transform.scale(
-                                  scale: 1 + 0.6 * (1 - _coin.value),
-                                  child: Opacity(
-                                    opacity: (1 - _coin.value) * 0.6,
-                                    child: Container(
-                                      width: markSize * 0.22,
-                                      height: markSize * 0.22,
-                                      decoration: const BoxDecoration(
-                                        color: BrandConfig.coin,
-                                        shape: BoxShape.circle,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 28),
-                    FadeTransition(
-                      opacity: _text,
-                      child: SlideTransition(
-                        position: Tween(begin: const Offset(0, 0.4), end: Offset.zero).animate(_text),
-                        child: Column(
-                          children: [
-                            const Text.rich(
-                              TextSpan(children: [
-                                TextSpan(text: 'Kasir', style: TextStyle(fontWeight: FontWeight.w800)),
-                                TextSpan(text: 'Pro', style: TextStyle(fontWeight: FontWeight.w400)),
-                              ]),
-                              style: TextStyle(color: Colors.white, fontSize: 34, letterSpacing: -0.8, height: 1.1),
-                            ),
-                            if (b.variant.isNotEmpty) ...[
-                              const SizedBox(height: 4),
-                              Text(
-                                b.variant.toUpperCase(),
-                                style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.82),
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 3,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 40),
-                    SizedBox(
-                      height: 56,
-                      child: widget.errorMessage == null
-                          ? FadeTransition(opacity: _text, child: const _Dots())
-                          : Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 32),
-                              child: Column(children: [
-                                Text(widget.errorMessage!,
-                                    textAlign: TextAlign.center,
-                                    style: const TextStyle(color: Colors.white, fontSize: 13)),
-                              ]),
-                            ),
-                    ),
-                    if (widget.errorMessage != null && widget.onRetry != null)
-                      Material(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(12),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(12),
-                          onTap: widget.onRetry,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
-                            child: Text('Coba lagi',
-                                style: TextStyle(color: b.primaryDark, fontWeight: FontWeight.w700, fontSize: 15)),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 24,
-                child: FadeTransition(
-                  opacity: _text,
-                  child: Text(
-                    'by ${BrandConfig.maker}',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.6), fontSize: 13, fontWeight: FontWeight.w500),
-                  ),
-                ),
-              ),
-            ],
-          ),
+      );
+
+  Widget _frame(BuildContext context, Color primary, Color dark) {
+    final b = widget.brand;
+    final padding = MediaQuery.paddingOf(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: RadialGradient(
+          radius: 1.1,
+          // Mulai dari warna rata, sama dengan splash sistem.
+          colors: [primary, Color.lerp(primary, dark, _intro.value)!],
         ),
+      ),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          // Logo tepat di tengah; naik hanya bila layarnya terlalu pendek.
+          final below = widget.errorMessage == null ? 220.0 : 310.0;
+          final center = math.min(_systemCenter(context, box.maxHeight), box.maxHeight - below - kSplashMarkSize / 2);
+          return Stack(children: [
+            Positioned(
+              left: (box.maxWidth - kSplashMarkSize) / 2,
+              top: math.max(0, center - kSplashMarkSize / 2),
+              child: BrandMark(
+                size: kSplashMarkSize,
+                color: primary,
+                tileColor: Color.alphaBlend(Colors.white.withValues(alpha: 0.14), primary),
+                stage: _stage,
+              ),
+            ),
+            Positioned(
+              left: 24,
+              right: 24,
+              top: math.max(0, center - kSplashMarkSize / 2) + kSplashMarkSize + 24,
+              child: Opacity(
+                opacity: _text.value,
+                child: Transform.translate(offset: Offset(0, 14 * (1 - _text.value)), child: _below(b)),
+              ),
+            ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 24 + padding.bottom,
+              child: Opacity(
+                opacity: _text.value,
+                child: Text(
+                  'by ${BrandConfig.maker}',
+                  textAlign: TextAlign.center,
+                  style:
+                      TextStyle(color: Colors.white.withValues(alpha: 0.75), fontSize: 13, fontWeight: FontWeight.w500),
+                ),
+              ),
+            ),
+          ]);
+        },
       ),
     );
   }
+
+  Widget _below(BrandConfig b) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text.rich(
+            TextSpan(children: [
+              TextSpan(text: 'Kasir', style: TextStyle(fontWeight: FontWeight.w800)),
+              TextSpan(text: 'Pro', style: TextStyle(fontWeight: FontWeight.w400)),
+            ]),
+            style: TextStyle(color: Colors.white, fontSize: 34, letterSpacing: -0.8, height: 1.1),
+          ),
+          if (b.variant.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              b.variant.toUpperCase(),
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.85),
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 3,
+              ),
+            ),
+          ],
+          const SizedBox(height: 32),
+          if (widget.errorMessage == null) ...[
+            const _Dots(),
+            if (widget.message != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 16),
+                child: Text(widget.message!,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 13)),
+              ),
+          ] else ...[
+            Text(widget.errorMessage!,
+                textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 13)),
+            if (widget.onRetry != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 16),
+                child: Material(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: widget.onRetry,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
+                      child: Text('Coba lagi',
+                          style: TextStyle(color: b.primaryDark, fontWeight: FontWeight.w700, fontSize: 15)),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ],
+      );
 }
 
 /// Tiga titik memantul — penanda sedang memuat.
@@ -186,8 +247,13 @@ class _Dots extends StatefulWidget {
 }
 
 class _DotsState extends State<_Dots> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))
-    ..repeat();
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    (MediaQuery.maybeDisableAnimationsOf(context) ?? false) ? _c.stop() : _c.repeat();
+  }
 
   @override
   void dispose() {

@@ -44,11 +44,11 @@ UNTUK SEMUA JENIS USAHA
 • Siap pakai dalam 1 menit: panduan awal, bisa mulai dengan data contoh
 • 100% offline — data tersimpan di HP Anda sendiri
 • Cetak struk langsung ke printer thermal Bluetooth 58/80 mm, bisa otomatis setelah bayar
-• Kirim struk ke WhatsApp pelanggan yang nomornya tersimpan
+• Kirim gambar struk rapi ke WhatsApp pelanggan, lengkap dengan logo toko
 • Tunai, transfer, QRIS (dicatat), kembalian otomatis
 • Diskon per item & per transaksi
 • Laporan harian, mingguan, bulanan: omzet, laba kotor, terlaris, metode bayar
-• Backup otomatis ke Google Drive Anda (opsional), hanya data yang berubah; ganti HP tinggal pulihkan
+• Masuk dengan akun Google yang sama di beberapa HP (opsional): produk, stok, dan transaksi disamakan otomatis
 • Mode gelap
 
 Data usaha Anda tidak pernah dikirim ke server kami. KasirPro gratis dan didukung iklan; iklan tidak tampil di layar kasir maupun pembayaran.

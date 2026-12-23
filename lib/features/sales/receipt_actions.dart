@@ -6,7 +6,10 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../app/providers.dart';
 import '../../core/print/printer_settings_screen.dart';
 import '../../core/print/thermal_printer.dart';
+import '../../core/business/business.dart';
+import '../../core/receipt/receipt_share.dart';
 import '../../core/theme/tokens.dart';
+import '../../core/utils/formatters.dart';
 import '../../core/widgets/common.dart';
 import '../../data/models/sale.dart';
 import '../../data/models/store_settings.dart';
@@ -23,7 +26,7 @@ Future<bool> printReceipt(BuildContext context, Sale sale, StoreSettings store, 
     return false;
   }
   try {
-    await ThermalPrinter.printText((w) => ReceiptBuilder.withWidth(w, () => ReceiptBuilder.build(sale, store)));
+    await ThermalPrinter.printReceipt(ReceiptBuilder.doc(sale, store));
     if (context.mounted && !quiet) showSnack(context, 'Struk dicetak');
     return true;
   } catch (e) {
@@ -47,11 +50,20 @@ Future<void> printPlainText(BuildContext context, String Function(int columns) b
   }
 }
 
-String receiptMessage(Sale sale, StoreSettings store, {String? greetName}) {
+String _hello(Sale sale, String? greetName) {
   final name = sale.info.customer ?? greetName;
-  return '${name == null ? 'Halo' : 'Halo $name'}, terima kasih sudah berbelanja di ${store.storeName}. '
-      'Berikut struk ${sale.number}:\n\n```\n${ReceiptBuilder.build(sale, store)}\n```';
+  return name == null ? 'Halo 👋' : 'Halo $name 👋';
 }
+
+/// Struk lengkap sebagai teks chat.
+String receiptMessage(Sale sale, StoreSettings store, {String? greetName}) => '${_hello(sale, greetName)}\n'
+    '${sale.isVoided ? 'Transaksi berikut telah dibatalkan:' : 'Terima kasih sudah berbelanja. Berikut struknya:'}\n\n'
+    '${ReceiptBuilder.doc(sale, store).whatsApp()}';
+
+/// Keterangan singkat untuk gambar struk (rinciannya sudah ada di gambar).
+String receiptCaption(Sale sale, StoreSettings store, {String? greetName}) => '${_hello(sale, greetName)}\n'
+    '${sale.isVoided ? 'Transaksi di *${store.storeName}* ini telah dibatalkan.' : 'Terima kasih sudah berbelanja di *${store.storeName}*.'}\n'
+    'Struk ${sale.number} · Total *${rupiah(sale.total)}*';
 
 Future<void> openWhatsApp(BuildContext context, String phone, String message) async {
   final number = waNumber(phone);
@@ -67,14 +79,24 @@ Future<void> openWhatsApp(BuildContext context, String phone, String message) as
   if (!ok) await Share.share(message);
 }
 
-/// Kirim struk ke WhatsApp pelanggan: nomor di transaksi, atau pilih dari
+/// Kirim gambar struk ke WhatsApp pelanggan: nomor di transaksi, atau pilih dari
 /// pelanggan yang pernah tersimpan / ketik nomor baru (lalu disimpan ke transaksi).
-Future<void> sendReceiptWhatsApp(BuildContext context, WidgetRef ref, Sale sale, StoreSettings store) async {
-  final phone = sale.info.phone;
-  if (phone != null && waNumber(phone) != null) {
-    await openWhatsApp(context, phone, receiptMessage(sale, store));
-    return;
+/// [asText] mengirim teks saja lewat tautan resmi wa.me, tanpa gambar.
+Future<void> sendReceiptWhatsApp(BuildContext context, WidgetRef ref, Sale sale, StoreSettings store,
+    {bool asText = false}) async {
+  Future<void> send(String phone, {String? name}) async {
+    if (asText) return openWhatsApp(context, phone, receiptMessage(sale, store, greetName: name));
+    try {
+      await ReceiptShare.whatsApp(context, ReceiptBuilder.doc(sale, store), biz.brand.primary,
+          phone: phone, caption: receiptCaption(sale, store, greetName: name));
+    } catch (_) {
+      // Gambar gagal dibuat: pelanggan tetap menerima struk teks.
+      if (context.mounted) await openWhatsApp(context, phone, receiptMessage(sale, store, greetName: name));
+    }
   }
+
+  final phone = sale.info.phone;
+  if (phone != null && waNumber(phone) != null) return send(phone);
   final repo = ref.read(saleRepositoryProvider);
   final picked = await showModalBottomSheet<SavedCustomer>(
     context: context,
@@ -86,9 +108,7 @@ Future<void> sendReceiptWhatsApp(BuildContext context, WidgetRef ref, Sale sale,
   await repo.setCustomer(sale.id, name: sale.info.customer == null ? picked.name : null, phone: picked.phone);
   ref.invalidate(saleDetailProvider(sale.id));
   ref.read(dataVersionProvider.notifier).bump();
-  if (context.mounted) {
-    await openWhatsApp(context, picked.phone, receiptMessage(sale, store, greetName: picked.name));
-  }
+  if (context.mounted) await send(picked.phone, name: picked.name);
 }
 
 class _CustomerPicker extends StatefulWidget {
@@ -236,7 +256,7 @@ class ReceiptActions extends ConsumerWidget {
           child: OutlinedButton.icon(
             onPressed: () => shareReceipt(context, sale, store),
             icon: const Icon(Icons.share_rounded),
-            label: const Text('Bagikan'),
+            label: const Text('Bagikan', maxLines: 1),
           ),
         ),
         const SizedBox(width: Space.s),
@@ -244,10 +264,14 @@ class ReceiptActions extends ConsumerWidget {
           child: OutlinedButton.icon(
             onPressed: () => copyReceipt(context, sale, store),
             icon: const Icon(Icons.copy_rounded),
-            label: const Text('Salin'),
+            label: const Text('Salin teks'),
           ),
         ),
       ]),
+      TextButton(
+        onPressed: () => sendReceiptWhatsApp(context, ref, sale, store, asText: true),
+        child: const Text('Kirim WhatsApp sebagai teks saja'),
+      ),
     ]);
   }
 }

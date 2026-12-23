@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/print/printer_settings_screen.dart';
 
 import '../../../app/business_switch.dart';
+import '../../../core/ads/ad_free_tile.dart';
 import '../../../core/ads/ads.dart';
 import '../../../core/legal.dart';
 import '../../app/providers.dart';
@@ -94,10 +95,11 @@ class MoreScreen extends ConsumerWidget {
                 () => context.push(Routes.settings)),
             tile(Icons.print_outlined, 'Printer struk', 'Printer thermal Bluetooth 58/80 mm, cetak otomatis',
                 () => PrinterSettingsScreen.open(context)),
-            tile(Icons.cloud_sync_outlined, 'Backup & data', 'Backup otomatis Google Drive, file backup, hapus data',
+            tile(Icons.cloud_sync_outlined, 'Akun & data', 'Masuk akun, sinkron antar-HP, file backup, hapus data',
                 () => context.push(Routes.backup)),
             tile(Icons.swap_horiz_rounded, 'Ganti jenis usaha', 'Mode Laundry · data tiap usaha tersimpan terpisah',
                 () => BusinessSwitch.open(context)),
+            const AdFreeTile(),
             ValueListenableBuilder<bool>(
               valueListenable: Ads.privacyOptionsRequired,
               builder: (_, required, __) => required

@@ -1,50 +1,31 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:share_plus/share_plus.dart';
 
-import '../../core/theme/app_palette.dart';
-import '../../core/theme/tokens.dart';
+import '../../core/business/business.dart';
+import '../../core/receipt/receipt_card.dart';
+import '../../core/receipt/receipt_share.dart';
 import '../../core/widgets/common.dart';
 import '../../data/models/sale.dart';
 import '../../data/models/store_settings.dart';
 import '../../domain/receipt.dart';
 
-/// Pratinjau struk ala kertas thermal.
-class ReceiptPaper extends StatelessWidget {
-  const ReceiptPaper({super.key, required this.text});
-  final String text;
+/// Pratinjau struk; sama persis dengan gambar yang dikirim ke pelanggan.
+class SaleReceipt extends StatelessWidget {
+  const SaleReceipt({super.key, required this.sale, required this.store});
+  final Sale sale;
+  final StoreSettings store;
 
   @override
-  Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.l),
-      decoration: BoxDecoration(
-        color: dark ? const Color(0xFF232A27) : const Color(0xFFFFFEFA),
-        borderRadius: BorderRadius.circular(Radii.md),
-        border: Border.all(color: context.palette.line),
-      ),
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        alignment: Alignment.topCenter,
-        child: Text(
-          text,
-          style: TextStyle(
-            fontFamily: 'monospace',
-            fontSize: 13,
-            height: 1.35,
-            color: dark ? const Color(0xFFE7ECE9) : const Color(0xFF27302B),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      ReceiptPreview(doc: ReceiptBuilder.doc(sale, store), accent: biz.brand.primary);
 }
 
 Future<void> shareReceipt(BuildContext context, Sale sale, StoreSettings store) async {
-  final text = ReceiptBuilder.build(sale, store);
-  await Share.share(text, subject: 'Struk ${sale.number}');
+  try {
+    await ReceiptShare.image(ReceiptBuilder.doc(sale, store), biz.brand.primary);
+  } catch (_) {
+    if (context.mounted) showSnack(context, 'Gambar struk gagal dibuat. Coba lagi, atau pakai Salin teks.', error: true);
+  }
 }
 
 Future<void> copyReceipt(BuildContext context, Sale sale, StoreSettings store) async {

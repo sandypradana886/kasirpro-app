@@ -6,6 +6,8 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'sync_session.dart';
+
 /// Login Google + akses folder aplikasi tersembunyi di Google Drive
 /// (appDataFolder): hanya aplikasi ini yang bisa membaca/menulisnya, tidak
 /// terlihat di Drive pengguna, dan tidak bisa melihat file lain milik pengguna.
@@ -53,11 +55,8 @@ abstract final class GoogleAccount {
 
   static Future<void> signOut() async {
     await _ensureInit();
-    try {
-      await GoogleSignIn.instance.disconnect();
-    } catch (_) {
-      await GoogleSignIn.instance.signOut();
-    }
+    // Bukan disconnect(): itu mencabut izin akun, sehingga HP lain ikut berhenti.
+    await GoogleSignIn.instance.signOut();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_emailKey);
     email.value = null;
@@ -73,23 +72,19 @@ abstract final class GoogleAccount {
   }
 }
 
-class DriveFile {
-  const DriveFile(this.id, this.name);
-  final String id;
-  final String name;
-}
-
 class DriveException implements Exception {
   DriveException(this.status, this.body);
   final int status;
   final String body;
-  bool get unauthorized => status == 401 || status == 403;
+  bool get unauthorized => status == 401 || (status == 403 && !full && !busy);
+  bool get full => body.contains('storageQuota');
+  bool get busy => body.contains('ateLimitExceeded');
   @override
   String toString() => 'Google Drive $status: $body';
 }
 
 /// Klien REST Google Drive v3 untuk appDataFolder.
-class DriveClient {
+class DriveClient implements SyncStore {
   DriveClient(this.headers, {http.Client? client}) : _http = client ?? http.Client();
 
   final Map<String, String> headers;
@@ -101,8 +96,9 @@ class DriveClient {
 
   void close() => _http.close();
 
-  Future<List<DriveFile>> list(String namePrefix) async {
-    final out = <DriveFile>[];
+  @override
+  Future<List<({String id, String name})>> list(String namePrefix) async {
+    final out = <({String id, String name})>[];
     String? page;
     do {
       final uri = Uri.parse(_api).replace(queryParameters: {
@@ -118,19 +114,21 @@ class DriveClient {
       for (final f in (j['files'] as List? ?? const [])) {
         final m = f as Map;
         final name = m['name'] as String;
-        if (name.startsWith(namePrefix)) out.add(DriveFile(m['id'] as String, name));
+        if (name.startsWith(namePrefix)) out.add((id: m['id'] as String, name: name));
       }
       page = j['nextPageToken'] as String?;
     } while (page != null);
     return out;
   }
 
+  @override
   Future<List<int>> download(String id) async {
     final r = await _http.get(Uri.parse('$_api/$id?alt=media'), headers: headers).timeout(_timeout);
     _check(r);
     return r.bodyBytes;
   }
 
+  @override
   Future<void> upload(String name, List<int> bytes) async {
     const boundary = 'kasirpro_sync_boundary';
     final meta = jsonEncode({
@@ -153,6 +151,7 @@ class DriveClient {
     _check(r);
   }
 
+  @override
   Future<void> delete(String id) async {
     final r = await _http.delete(Uri.parse('$_api/$id'), headers: headers).timeout(_timeout);
     if (r.statusCode == 404) return;
@@ -161,6 +160,6 @@ class DriveClient {
 
   void _check(http.Response r) {
     if (r.statusCode >= 200 && r.statusCode < 300) return;
-    throw DriveException(r.statusCode, r.body.length > 300 ? r.body.substring(0, 300) : r.body);
+    throw DriveException(r.statusCode, r.body.length > 1500 ? r.body.substring(0, 1500) : r.body);
   }
 }

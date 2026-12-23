@@ -25,6 +25,7 @@ class StoreSettings {
     this.perfumes = kDefaultPerfumes,
     this.reminderDays = 3,
     this.themePref = ThemePref.system,
+    this.logo = '',
   });
 
   final String storeName;
@@ -52,6 +53,9 @@ class StoreSettings {
   final int reminderDays;
   final ThemePref themePref;
 
+  /// Logo nota: PNG kecil dalam base64. Kosong = tidak ada.
+  final String logo;
+
   StoreSettings copyWith({
     String? storeName,
     String? address,
@@ -67,6 +71,7 @@ class StoreSettings {
     List<String>? perfumes,
     int? reminderDays,
     ThemePref? themePref,
+    String? logo,
   }) =>
       StoreSettings(
         storeName: storeName ?? this.storeName,
@@ -83,6 +88,7 @@ class StoreSettings {
         perfumes: perfumes ?? this.perfumes,
         reminderDays: reminderDays ?? this.reminderDays,
         themePref: themePref ?? this.themePref,
+        logo: logo ?? this.logo,
       );
 
   Map<String, Object?> toJson() => {
@@ -100,6 +106,7 @@ class StoreSettings {
         'perfumes': perfumes,
         'reminderDays': reminderDays,
         'themePref': themePref.name,
+        'logo': logo,
       };
 
   factory StoreSettings.fromJson(Map<String, Object?> j) {
@@ -120,6 +127,7 @@ class StoreSettings {
       perfumes: (j['perfumes'] as List?)?.whereType<String>().toList() ?? d.perfumes,
       reminderDays: i('reminderDays', d.reminderDays),
       themePref: ThemePref.values.firstWhere((t) => t.name == j['themePref'], orElse: () => ThemePref.system),
+      logo: (j['logo'] as String?) ?? '',
     );
   }
 }

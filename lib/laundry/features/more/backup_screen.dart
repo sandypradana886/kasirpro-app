@@ -13,6 +13,7 @@ import '../../core/utils/formatters.dart';
 import '../../core/widgets/common.dart';
 import '../../data/db/app_database.dart';
 import '../../../core/sync/cloud_backup_card.dart';
+import '../../../core/sync/cloud_sync.dart';
 
 class BackupScreen extends ConsumerStatefulWidget {
   const BackupScreen({super.key});
@@ -54,7 +55,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           title: 'Pulihkan dari backup?',
           message: 'Backup ${preview.exportedAt == null ? '' : 'tanggal ${dateTimeText(preview.exportedAt!)} '}'
               'berisi ${preview.customerCount} pelanggan dan ${preview.orderCount} nota.\n\n'
-              'SEMUA data di HP ini akan diganti dengan isi backup.',
+              'SEMUA data di HP ini akan diganti dengan isi backup.${CloudSync.instance.linked ? ' Semua HP lain di akun ini ikut berubah.' : ''}',
           confirmLabel: 'Pulihkan',
           destructive: true,
           icon: Icons.settings_backup_restore_rounded,
@@ -72,7 +73,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       context,
       title: 'Hapus semua data?',
       message: 'Semua pelanggan, nota, pembayaran, dan pengeluaran akan dihapus permanen. '
-          'Buat backup dulu bila masih diperlukan. Daftar layanan & pengaturan tidak ikut terhapus.',
+          'Buat backup dulu bila masih diperlukan. Daftar layanan & pengaturan tidak ikut terhapus.${CloudSync.instance.linked ? '\n\nData di SEMUA HP yang masuk akun ini ikut terhapus.' : ''}',
       confirmLabel: 'Hapus semua',
       destructive: true,
       icon: Icons.delete_forever_rounded,
@@ -137,7 +138,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         );
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Backup & data')),
+      appBar: AppBar(title: const Text('Akun & data')),
       body: Stack(
         children: [
           ListView(
@@ -159,7 +160,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                 ]),
               ),
               const SizedBox(height: Space.l),
-              const CloudBackupCard(),
+              const AccountCard(),
               const SizedBox(height: Space.m),
               action(
                 icon: Icons.cloud_upload_outlined,
