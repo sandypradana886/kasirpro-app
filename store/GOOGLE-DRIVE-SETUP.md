@@ -19,8 +19,8 @@ Fitur lain tetap berjalan seperti biasa.
    - App name: `KasirPro` · email dukungan: `sandy.pradana8886@gmail.com`
    - Audience: **External** · email kontak: `sandy.pradana8886@gmail.com`
 3. Di **Branding**, isi:
-   - Home page: `https://sandypradana886.github.io/kasirpro/`
-   - Privacy policy: `https://sandypradana886.github.io/kasirpro/privacy.html`
+   - Home page: `https://sandypradana886.github.io/kasirpro-public/`
+   - Privacy policy: `https://sandypradana886.github.io/kasirpro-public/privacy.html`
    - Authorized domain: `sandypradana886.github.io`
 4. Di **Data Access → Add or remove scopes**, centang `.../auth/drive.appdata`, lalu simpan.
 5. Di **Audience**, klik **Publish app** (status *In production*).

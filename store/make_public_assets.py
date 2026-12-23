@@ -23,7 +23,7 @@ for weight in ['Regular', 'Medium', 'SemiBold', 'Bold', 'ExtraBold']:
 shutil.copy(os.path.join(ROOT, 'assets', 'fonts', 'OFL-Poppins.txt'), os.path.join(PUB, 'fonts', 'OFL.txt'))
 
 # 2. Ikon & gambar berbagi
-icon = Image.open(os.path.join(ROOT, 'store', 'icon-512.png')).convert('RGB')
+icon = Image.open(os.path.join(ROOT, 'store', 'kasirpro icon-512.png')).convert('RGB')
 icon.resize((192, 192), Image.LANCZOS).save(os.path.join(PUB, 'icon-192.png'), optimize=True)
 icon.resize((180, 180), Image.LANCZOS).save(os.path.join(PUB, 'apple-touch-icon.png'), optimize=True)
 icon.resize((32, 32), Image.LANCZOS).save(os.path.join(PUB, 'favicon-32.png'), optimize=True)

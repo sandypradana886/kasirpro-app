@@ -75,14 +75,14 @@ Naikkan `version:` di `pubspec.yaml` (mis. `1.0.1+2`) setiap kali mengunggah ver
 
 ### 3. Situs: landing page + kebijakan privasi (`public/`)
 Isi folder `public/` diunggah ke repo `sandypradana886.github.io` di dalam folder `kasirpro/`:
-- https://sandypradana886.github.io/kasirpro/ — landing page
-- https://sandypradana886.github.io/kasirpro/privacy.html — kebijakan privasi (alamat ini tertanam di aplikasi)
+- https://sandypradana886.github.io/kasirpro-public/ — landing page
+- https://sandypradana886.github.io/kasirpro-public/privacy.html — kebijakan privasi (alamat ini tertanam di aplikasi)
 
 Langkah unggah ada di `store/PLAY-CONSOLE.md` bagian 0. Aset web (font, ikon, screenshot) dibuat ulang dengan
 `python store/make_public_assets.py` setelah screenshot diperbarui.
 
 ### 4. Play Console
-- **Detail aplikasi:** teks di `store/listing-id.md`; ikon `store/icon-512.png`;
+- **Detail aplikasi:** teks di `store/listing-id.md`; ikon `store/kasirpro icon-512.png`;
   feature graphic `store/feature-graphic-1024x500.png`; minimal 2 screenshot HP (disarankan 4–8).
 - **Kategori:** Bisnis · **Email:** sandy.pradana8886@gmail.com · **Situs:** https://sandypradana886.github.io
 - **Konten aplikasi:**

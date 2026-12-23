@@ -59,6 +59,6 @@ Dibuat oleh Sandika Dev.
 Rilis perdana KasirPro: satu aplikasi kasir offline untuk warung, kafe, salon, bengkel, konter HP, dan laundry.
 
 ## Aset
-- Ikon: store/icon-512.png
+- Ikon: store/kasirpro icon-512.png
 - Feature graphic: store/feature-graphic-1024x500.png
 - Screenshot ponsel (8): store/screenshots/phone/01..08.png (1080×1920)

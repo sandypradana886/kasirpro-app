@@ -1,32 +1,40 @@
-# Checklist publish KasirPro di Google Play Console
+# Panduan upload KasirPro ke Google Play
 
-Semua file ada di `D:\MSTech\Kasir\KasirPro\`. Kerjakan berurutan.
+Semua bahan unggahan sudah dikumpulkan di `D:\MSTech\Kasir\KasirPro-PlayStore-1.0.0\`
+(AAB, ikon, feature graphic, 8 screenshot, teks listing). Kerjakan berurutan.
 
 ## 0. Sebelum mulai (sekali)
-- [ ] **Unggah situs (landing page + kebijakan privasi)** dari folder `public/`:
-      1. Buka https://github.com/sandypradana886/sandypradana886.github.io/upload/main/kasirpro
-      2. Seret **isi** folder `public/` (file `index.html`, `privacy.html`, dan folder `assets`) ke halaman itu → **Commit changes**.
-      3. Tunggu 1–2 menit, lalu cek:
-         - https://sandypradana886.github.io/kasirpro/ (landing page)
-         - https://sandypradana886.github.io/kasirpro/privacy.html (kebijakan privasi — alamat ini tertanam di aplikasi)
-      Tombol "Dapatkan di Google Play" di landing page baru berfungsi setelah aplikasi terbit untuk umum.
-- [ ] **Siapkan login Google untuk sinkron antar-HP** — ikuti `store/GOOGLE-DRIVE-SETUP.md`, isi `GOOGLE_SERVER_CLIENT_ID`
-      di `admob.json`, lalu build ulang. Tanpa itu login & sinkron tidak tersedia (fitur lain tetap jalan).
-      Setelah AAB pertama diunggah, tambahkan SHA-1 **App signing key** dari Play Console sebagai client Android di Google Cloud.
-- [ ] **Cadangkan kunci upload** `android/upload-keystore.jks` + `android/key.properties` ke tempat aman
-      (mis. Google Drive pribadi). Kehilangan kunci = tidak bisa update aplikasi (kecuali reset via dukungan Google).
+- [ ] **Push situs terbaru:** `git -C D:\MSTech\Kasir\KasirPro\public push`, tunggu 1–2 menit, lalu pastikan
+      https://sandypradana886.github.io/kasirpro-public/privacy.html bertanggal **23 Desember 2026**.
+      Jangan ganti nama repo `kasirpro-public`: alamat itu tertanam di aplikasi.
+- [ ] **Cadangkan kunci upload:** salin `android/upload-keystore.jks` dan `android/key.properties` ke tempat aman
+      di luar laptop ini. Kalau hilang, update aplikasi harus lewat proses reset kunci di Google.
+- [ ] **Buka login Google untuk umum:** https://console.cloud.google.com/auth/audience → **Publish app**.
 
 ## 1. Buat aplikasi
-Play Console → **Buat aplikasi**
+https://play.google.com/console → **Buat aplikasi**
 - Nama aplikasi: `KasirPro: Kasir Offline UMKM`
-- Bahasa default: **Indonesia – id-ID**
-- Aplikasi atau game: **Aplikasi** · Gratis atau berbayar: **Gratis**
-- Centang pernyataan kebijakan developer & hukum ekspor AS.
+- Nama paket (bila diminta): `com.sandika.kasirpro` — tidak bisa diganti lagi setelah ini
+- Bahasa default: **Indonesia – id** · Jenis: **Aplikasi** · **Gratis**
+- Email kontak: email developer Anda
+- Centang pernyataan kebijakan, ekspor AS, dan Penandatanganan Aplikasi Play.
+
+## 1a. Uji internal dulu (disarankan)
+Bisa dilakukan sebelum bagian 2 selesai, dan biasanya tersedia dalam hitungan menit.
+1. Uji dan rilis → Pengujian → **Pengujian internal** → buat daftar penguji berisi email Anda.
+2. **Buat rilis baru** → unggah `KasirPro-1.0.0.aab` → nama rilis `1.0.0 (1)` → simpan dan luncurkan.
+3. Uji dan rilis → Integritas aplikasi → Penandatanganan aplikasi → salin **SHA-1 "Sertifikat kunci penandatanganan aplikasi"**
+   (bukan kunci upload).
+4. https://console.cloud.google.com/auth/clients → Create client → **Android** → nama `KasirPro Play`,
+   paket `com.sandika.kasirpro`, SHA-1 tadi. Tanpa ini login Google gagal di aplikasi dari Play Store.
+5. Pasang lewat link penguji, lalu coba: login Google, satu transaksi, dan kebijakan privasi terbuka.
+   KasirPro yang terpasang dari laptop memakai tanda tangan lain, jadi pakai **HP lain** untuk uji ini.
+   Jangan copot aplikasi di HP utama sebelum datanya di-backup (Lainnya → Akun & data).
 
 ## 2. Siapkan aplikasi (Dasbor → "Siapkan aplikasi Anda")
 | Bagian | Jawaban |
 |---|---|
-| Kebijakan privasi | `https://sandypradana886.github.io/kasirpro/privacy.html` |
+| Kebijakan privasi | `https://sandypradana886.github.io/kasirpro-public/privacy.html` |
 | Akses aplikasi | **Semua fungsi tersedia tanpa akses khusus** (login Google hanya opsional untuk sinkron antar-HP; tidak perlu akun uji) |
 | Iklan | **Ya, aplikasi saya berisi iklan** |
 | Rating konten | Email: sandy.pradana8886@gmail.com · Kategori: **Semua jenis aplikasi lainnya / Utilitas, Produktivitas, Komunikasi** · semua pertanyaan kekerasan/seksual/narkoba/judi/UGC: **Tidak**; "berbagi lokasi pengguna": **Tidak**; "membeli barang digital": **Tidak** |
@@ -66,19 +74,22 @@ Play Console → **Buat aplikasi**
 - Email: `sandy.pradana8886@gmail.com` · Situs: `https://sandypradana886.github.io` (wajib sama dengan situs app-ads.txt)
 
 ## 4. Listingan toko utama (id-ID)
-Salin dari `store/listing-id.md`:
+Salin dari `listing-id.md`:
 - Nama, deskripsi singkat, deskripsi lengkap
-- Ikon: `store/icon-512.png`
-- Feature graphic: `store/feature-graphic-1024x500.png`
-- Screenshot ponsel: `store/screenshots/phone/01_pilih_usaha.png` … `08_konter.png` (8 file, 1080×1920)
+- Ikon: `ikon-512.png`
+- Feature graphic: `feature-graphic-1024x500.png`
+- Screenshot ponsel: `screenshots/01_pilih_usaha.png` … `08_konter.png` (8 file, 1080×1920)
 - Tablet: kosongkan (opsional)
 
 Terjemahan **English (United States) – en-US**: Listingan toko → Kelola terjemahan → tambah en-US → salin `store/listing-en.md` (gambar boleh sama).
 
 ## 5. Pengujian tertutup (wajib untuk akun developer pribadi baru)
+Berlaku untuk akun pribadi yang dibuat setelah 13 November 2023. Akun yang lebih lama boleh langsung ke Produksi.
+https://support.google.com/googleplay/android-developer/answer/14151465
+
 1. Pengujian → **Pengujian tertutup** → Buat jalur (mis. "Alpha").
 2. Penguji: buat daftar email Google **minimal 12 orang**; bagikan link ikut-serta ke mereka.
-3. Buat rilis → unggah `build/app/outputs/bundle/release/app-release.aab`
+3. Buat rilis → unggah `KasirPro-1.0.0.aab`, atau pilih dari **Library** bila sudah diunggah di uji internal
    - Penandatanganan: pilih **Gunakan Penandatanganan Aplikasi oleh Google Play** (default).
    - Nama rilis: `1.0.0 (1)` · Catatan rilis: dari `store/listing-id.md`.
 4. Negara: **Indonesia** (boleh tambah lainnya).
